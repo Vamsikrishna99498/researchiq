@@ -61,6 +61,7 @@ class FigureCard(BaseModel):
     bbox: tuple[float, float, float, float]
     image_path: str
     description: str = ""
+    region_text: str = ""  # text PyMuPDF finds inside the crop (table cells, axis labels)
     referring_paragraphs: list[str] = Field(default_factory=list)
     readable: bool = True
     suspicious: bool = False
