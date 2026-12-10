@@ -16,3 +16,6 @@ logs/
 *.docx
 # paper bundles (PDFs are not redistributable)
 *.zip
+# local paper copies: never commit PDFs (public repo, licences do not allow redistribution)
+papers/
+*.pdf
