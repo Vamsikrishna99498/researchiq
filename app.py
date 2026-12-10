@@ -14,6 +14,7 @@ import streamlit as st
 
 from researchiq.config import EVAL_DIR, INDEX_DIR
 from researchiq.errors import UserFacingError, safe_error
+from researchiq.ingest.pipeline import ingest_upload
 from researchiq.library import Library
 from researchiq.schemas import Answer
 from researchiq.service import answer_question
@@ -80,11 +81,34 @@ def render_answer(ans: Answer, lib: Library) -> None:
             st.text(e.text)
 
 
+def upload_section(lib: Library) -> None:
+    with st.expander("Add papers (PDF)"):
+        with st.form("upload", clear_on_submit=True):
+            files = st.file_uploader("PDF files", type=["pdf"], accept_multiple_files=True)
+            title = st.text_input("Title (optional, used when uploading a single file)")
+            go = st.form_submit_button("Validate and ingest")
+        if not go or not files:
+            return
+        for f in files:
+            try:
+                with st.spinner(f"Processing {f.name}…"):
+                    status = ingest_upload(f.getvalue(), f.name, title if len(files) == 1 else "", lib)
+            except Exception as exc:
+                st.error(safe_error(exc, "upload").display())
+                continue
+            if status.ok:
+                st.success(plain(f"{status.paper_id}: {status.filename} ingested "
+                                 f"({status.chunks} chunks, {status.figures} figures/tables)"))
+            else:
+                st.error(plain(status.message))
+
+
 def tab_library(lib: Library) -> None:
+    upload_section(lib)
     st.subheader("Paper catalogue")
     if not lib.papers:
-        st.info("No papers ingested yet. Put PDFs in data/pdfs/, fill data/catalogue.csv, then run "
-                "`uv run python -m researchiq.ingest.pipeline`.")
+        st.info("No papers ingested yet. Upload PDFs above, or put them in data/pdfs/, fill "
+                "data/catalogue.csv and run `uv run python -m researchiq.ingest.pipeline`.")
         return
     report_path = INDEX_DIR / "ingest_report.json"
     report = {r["paper_id"]: r for r in json.loads(report_path.read_text())} if report_path.exists() else {}
