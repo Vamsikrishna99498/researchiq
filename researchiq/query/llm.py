@@ -1,0 +1,170 @@
+"""The single gateway to the hosted LLM (Groq).
+
+Every call: timeout, 2 retries with backoff on transport errors, JSON-object output parsed
+into a Pydantic model, one repair retry on invalid JSON, and a per-question call budget.
+Model output is only ever parsed as JSON; it is never executed.
+"""
+
+from __future__ import annotations
+
+import base64
+import contextlib
+import contextvars
+import json
+import re
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import TypeVar
+
+from pydantic import BaseModel, ValidationError
+
+from researchiq.config import MAX_LLM_CALLS_PER_QUESTION, llm_settings
+from researchiq.errors import BudgetExceededError, LLMUnavailableError, UserFacingError, get_logger
+from researchiq.query.prompt_builder import Prompt
+
+T = TypeVar("T", bound=BaseModel)
+
+# A backend takes OpenAI-style messages and returns the raw text of the reply.
+Backend = Callable[[list[dict], str, int], str]
+
+RETRIES = 2
+BACKOFF_S = 1.5
+MAX_IMAGE_BYTES = 3_500_000  # Groq rejects base64 images above ~4 MB
+
+
+class CallBudget:
+    """Counts LLM calls for one user question and stops at the limit."""
+
+    def __init__(self, limit: int = MAX_LLM_CALLS_PER_QUESTION):
+        self.limit = limit
+        self.used = 0
+
+    @property
+    def remaining(self) -> int:
+        return self.limit - self.used
+
+    def spend(self) -> None:
+        if self.used >= self.limit:
+            raise BudgetExceededError()
+        self.used += 1
+
+
+_budget: contextvars.ContextVar[CallBudget | None] = contextvars.ContextVar("llm_budget", default=None)
+_backend: Backend | None = None
+
+
+@contextlib.contextmanager
+def call_budget(limit: int = MAX_LLM_CALLS_PER_QUESTION) -> Iterator[CallBudget]:
+    """Scope a per-question call budget: `with call_budget() as b: ...`."""
+    budget = CallBudget(limit)
+    token = _budget.set(budget)
+    try:
+        yield budget
+    finally:
+        _budget.reset(token)
+
+
+def current_budget() -> CallBudget | None:
+    return _budget.get()
+
+
+def set_backend(backend: Backend | None) -> None:
+    """Swap the provider backend (tests use a fake; None restores Groq)."""
+    global _backend
+    _backend = backend
+
+
+def _groq_backend(messages: list[dict], model: str, max_tokens: int) -> str:
+    from groq import Groq  # imported lazily so tests never need the SDK or a key
+
+    settings = llm_settings()
+    if not settings.api_key:
+        raise LLMUnavailableError()
+    client = Groq(api_key=settings.api_key, timeout=settings.timeout_s, max_retries=0)
+    resp = client.chat.completions.create(
+        model=model,
+        messages=messages,
+        temperature=0.1,
+        max_tokens=max_tokens,
+        response_format={"type": "json_object"},
+    )
+    return resp.choices[0].message.content or ""
+
+
+def _image_part(path: str) -> dict:
+    data = Path(path).read_bytes()
+    if len(data) > MAX_IMAGE_BYTES:
+        raise ValueError("image too large for the vision model")
+    b64 = base64.b64encode(data).decode("ascii")
+    return {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}}
+
+
+def _messages(prompt: Prompt) -> list[dict]:
+    if prompt.images:
+        content: list[dict] | str = [{"type": "text", "text": prompt.user}] + [_image_part(p) for p in prompt.images]
+    else:
+        content = prompt.user
+    return [{"role": "system", "content": prompt.system}, {"role": "user", "content": content}]
+
+
+def _parse_json(raw: str, schema: type[T]) -> T:
+    text = raw.strip()
+    fenced = re.search(r"```(?:json)?\s*(.*?)```", text, re.DOTALL)
+    if fenced:
+        text = fenced.group(1).strip()
+    start, end = text.find("{"), text.rfind("}")
+    if start == -1 or end == -1:
+        raise ValueError("no JSON object in model reply")
+    return schema.model_validate(json.loads(text[start : end + 1]))
+
+
+def _send(messages: list[dict], model: str, max_tokens: int) -> str:
+    """One logical call: spends budget once, retries transport errors with backoff."""
+    budget = current_budget()
+    if budget is not None:
+        budget.spend()
+    backend = _backend or _groq_backend
+    log = get_logger()
+    for attempt in range(RETRIES + 1):
+        try:
+            started = time.monotonic()
+            raw = backend(messages, model, max_tokens)
+            log.info("llm call model=%s attempt=%d secs=%.1f", model, attempt, time.monotonic() - started)
+            return raw
+        except UserFacingError:
+            raise
+        except Exception as exc:  # provider/network errors: log details, retry, then fail safely
+            log.warning("llm call failed attempt=%d: %s", attempt, exc)
+            if attempt == RETRIES:
+                raise LLMUnavailableError() from exc
+            time.sleep(BACKOFF_S * (2**attempt))
+    raise LLMUnavailableError()
+
+
+def complete_json(prompt: Prompt, schema: type[T], *, vision: bool = False, max_tokens: int = 1200) -> T:
+    """Run a prompt and return the reply validated as `schema`.
+
+    Invalid JSON gets exactly one repair retry (which also counts against the budget).
+    """
+    settings = llm_settings()
+    model = settings.vision_model if vision else settings.model
+    messages = _messages(prompt)
+    raw = _send(messages, model, max_tokens)
+    try:
+        return _parse_json(raw, schema)
+    except (ValueError, ValidationError) as first_error:
+        get_logger().warning("invalid JSON from model, repairing: %s", first_error)
+        repair = messages + [
+            {"role": "assistant", "content": raw[:4000]},
+            {
+                "role": "user",
+                "content": "Your reply was not valid JSON for the required format. "
+                f"Problem: {str(first_error)[:300]}. Reply again with ONLY the corrected JSON object.",
+            },
+        ]
+        raw2 = _send(repair, model, max_tokens)
+        try:
+            return _parse_json(raw2, schema)
+        except (ValueError, ValidationError) as exc:
+            raise UserFacingError("The model returned an unusable answer. Please rephrase and try again.") from exc
