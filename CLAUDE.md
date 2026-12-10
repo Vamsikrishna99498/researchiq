@@ -10,7 +10,7 @@ ResearchIQ: a multimodal research assistant over 8–10 research papers on ONE t
 A chatbot that sends whole PDFs to an LLM is explicitly NOT acceptable. We implement a documented ingestion + retrieval pipeline.
 
 ## Agreed scope (overrides PRD)
-- **In:** file gate, parse, chunks, hybrid text index, **image embeddings of every figure/table crop (CLIP) stored in Chroma with metadata**, trust gate, prompt builder, LLM router (one guarded call) with rule-based fallback, W1 Ask (`answer` + `evidence_check`), **W3 Visual in full** (`chart`, `diagram`, `table`), **light W2 Compare** (`named_papers` only, reports conflicts), **light W4 Synthesize** (`overview`, `limitations`, `directions`; one call over a few trimmed passages per paper, no profiles), output gate, Streamlit (Ask + Library with PDF upload + Evaluation), injection test, eval harness on the team's golden dataset, tests.
+- **In:** file gate, parse, chunks, hybrid text index, **image embeddings of every figure/table crop (CLIP) stored in Chroma with metadata**, trust gate, prompt builder, LLM router (one guarded call) with rule-based fallback, W1 Ask (`answer` + `evidence_check`), **W3 Visual in full** (`chart`, `diagram`, `table`), **light W2 Compare** (`named_papers` only, reports conflicts), **light W4 Synthesize** (`overview`, `limitations`, `directions`; one call over a few trimmed passages per paper, no profiles), output gate, Streamlit chat page only (no Library or Evaluation tabs; earlier turns are display-only, never sent to the model; uploads via `ingest_upload` remain available in code), injection test, eval harness on the team's golden dataset, tests.
 - **Out:** paper profiles + benchmark table, W2 `by_benchmark`, W4 `conflicts` mode, trained router classifier (`router_train/test.yaml`), LLM verifier, LLM hybrid router, Docling, `download_papers.py` (PDFs are dropped into `data/pdfs/`).
 - **LLM call budget:** ingestion makes **zero** LLM calls (figures are found by CLIP image vectors + caption/referring-text vectors, not VLM descriptions). Each user question makes **at most 5** LLM calls; enforce it in code (`llm.py` call budget), not by convention.
 
@@ -46,7 +46,7 @@ Python ≥3.11 (uv-managed, `.python-version` = 3.12) · uv · LangGraph (orches
 
 ## Layout
 ```
-app.py                      Streamlit UI (Ask / Evaluation; library listing)
+app.py                      Streamlit chat UI (single page; answers with route, status, claims, sources + figure images)
 researchiq/schemas.py       ALL Pydantic models (Chunk, FigureCard, Route, Claim, Answer, …)
 researchiq/ingest/          file_gate, parse, chunk, figures, pipeline
 researchiq/stores/          index (Chroma+BM25+RRF), figure_store (CLIP image vectors + card JSON)
@@ -104,7 +104,7 @@ uv run python eval/run_eval.py             # writes eval/results/
 3. Trust gate + router + output gate + W1 Ask
 4. W3 Visual (all three modes)
 5. Light W2 Compare
-6. Streamlit Ask + Evaluation pages
+6. Streamlit chat page
 7. Injection test PDF + eval harness on the golden set + results
 8. README, architecture doc, e2e test
 
