@@ -14,3 +14,5 @@ data/test_docs/*.pdf
 logs/
 # hackathon brief (organiser material, not ours to publish)
 *.docx
+# paper bundles (PDFs are not redistributable)
+*.zip
