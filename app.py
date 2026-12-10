@@ -46,9 +46,11 @@ def render_answer(ans: Answer, lib: Library) -> None:
         return
     r = ans.route
     route_label = f"{r.workflow.title()} · {r.mode.replace('_', ' ')}" + (f" · {r.figure_ref}" if r.figure_ref else "")
-    st.caption(f"{STATUS[ans.evidence_status]} · {route_label} · LLM calls: {ans.llm_calls}")
+    background = r.mode == "general" and not any(c.kind == "paper_finding" for c in ans.claims)
+    status = "📘 General background (not from the papers)" if background else STATUS[ans.evidence_status]
+    st.caption(f"{status} · {route_label} · LLM calls: {ans.llm_calls}")
     show(ans.answer)
-    if ans.missing_info:
+    if ans.missing_info and not background:
         st.warning("Missing: " + plain(ans.missing_info))
     for note in ans.notes:
         st.caption("ℹ️ " + plain(note))

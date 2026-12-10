@@ -126,3 +126,11 @@ def test_schema_enumerates_catalogue_ids():
     schema = decision_schema(["P1", "P2"])
     assert schema["properties"]["papers"]["items"]["properties"]["paper_id"]["enum"] == ["P1", "P2"]
     assert schema["additionalProperties"] is False
+
+
+def test_general_with_a_named_paper_becomes_answer():
+    res = decide("What is MAE?", {"workflow": "ask", "mode": "general", "confidence": 0.9,
+                                  "papers": [{"paper_id": "P2", "mention": "MAE"}]})
+    assert (res.route.mode, res.route.papers) == ("answer", ["P2"])
+    res = decide("What is deep learning?", {"workflow": "ask", "mode": "general", "papers": [], "confidence": 0.9})
+    assert res.route.mode == "general" and res.route.reason == "llm"

@@ -54,3 +54,16 @@ def test_mode_refined_by_figure_card_kind():
 def test_route_forbids_extra_fields():
     with pytest.raises(ValidationError):
         Route(workflow="ask", mode="answer", confidence=0.9, answer="injected free text")
+
+
+@pytest.mark.parametrize("q", ["What is deep learning?", "Explain self-attention", "what's a vision transformer",
+                               "How does contrastive learning work?", "Define mean average precision"])
+def test_concept_questions_route_to_general(q):
+    r = route(q, PAPERS)
+    assert (r.workflow, r.mode, r.papers) == ("ask", "general", [])
+
+
+@pytest.mark.parametrize("q", ["What is the masking ratio in MAE?", "Which of these methods works best on X-rays?",
+                               "What do the papers say about self-attention?", "Explain the architecture of Swin"])
+def test_paper_questions_do_not_route_to_general(q):
+    assert route(q, PAPERS).mode != "general"

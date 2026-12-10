@@ -35,7 +35,7 @@ from researchiq.query.router import route as rule_route
 from researchiq.schemas import Paper, Route
 
 MODES_BY_WORKFLOW: dict[str, list[str]] = {
-    "ask": ["answer", "evidence_check"],
+    "ask": ["answer", "evidence_check", "general"],
     "compare": ["named_papers"],
     "visual": ["chart", "diagram", "table"],
     "synthesize": ["overview", "limitations", "directions"],
@@ -51,6 +51,8 @@ Classify the user's question into exactly one workflow and mode, and list the ca
 Workflows and modes:
 - ask/answer: a specific factual question (default when unsure).
 - ask/evidence_check: asks whether the collection has enough evidence, or what information is missing.
+- ask/general: a general concept question that names no paper and is not about "these papers"
+  (e.g. "what is deep learning?", "explain self-attention").
 - compare/named_papers: compares two or more specific named papers.
 - visual/chart: about a plot/graph/chart (axes, legend, trend) of a paper.
 - visual/diagram: about an architecture/system/pipeline diagram of a paper.
@@ -81,7 +83,8 @@ class RouterDecision(BaseModel):
 
     workflow: Literal["ask", "compare", "visual", "synthesize"]
     mode: Literal[
-        "answer", "evidence_check", "named_papers", "chart", "diagram", "table", "overview", "limitations", "directions"
+        "answer", "evidence_check", "general", "named_papers", "chart", "diagram", "table", "overview", "limitations",
+        "directions",
     ]
     papers: list[PaperMention] = Field(default_factory=list, max_length=10)
     confidence: float = Field(ge=0.0, le=1.0)
@@ -177,6 +180,8 @@ def validate(decision: RouterDecision, question: str, papers: list[Paper]) -> tu
         return None, f"question names {ref} but the model chose '{workflow}'"
     if ref and workflow == "visual":
         mode = "table" if ref.startswith("Table") else ("chart" if mode == "table" else mode)
+    if mode == "general" and named:
+        mode = "answer"  # a named paper means the answer must come from that paper
     if workflow == "compare" and len(named) < 2:
         return None, "compare needs at least two papers named in the question"
     if workflow == "visual" and not ref and not named:

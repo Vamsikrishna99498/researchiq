@@ -74,14 +74,15 @@ class Route(BaseModel):
 
     workflow: Workflow
     mode: Literal[
-        "answer", "evidence_check", "named_papers", "chart", "diagram", "table", "overview", "limitations", "directions"
+        "answer", "evidence_check", "general", "named_papers", "chart", "diagram", "table", "overview", "limitations",
+        "directions",
     ]
     papers: list[str] = Field(default_factory=list)
     figure_ref: str | None = None  # normalised, e.g. "Figure 3" / "Table 2"
     confidence: float = Field(ge=0.0, le=1.0)
     reason: Literal[
         "figure_ref", "compare_keywords", "evidence_keywords", "visual_keywords", "synthesis_keywords", "default",
-        "fallback", "llm", "llm_fallback", "smalltalk",
+        "fallback", "llm", "llm_fallback", "smalltalk", "general_keywords",
     ] = "default"
 
 
@@ -133,6 +134,7 @@ class LLMAnswer(BaseModel):
     table: list[dict[str, str]] | None = None
     sub_questions: list[SubQuestion] = Field(default_factory=list)
     readable: bool = True  # W3: False if the figure could not be read
+    in_scope: bool = True  # ask/general: False if the concept is outside ML / AI / computer vision
 
 
 class Answer(BaseModel):

@@ -48,6 +48,9 @@ prompt-injection test PDF.
   comparability caveats and conflicting evidence).
 - **Collection synthesis:** overview, explicitly acknowledged limitations, research directions (always labelled as
   AI suggestions).
+- **General concept questions** ("What is deep learning?") are answered from the papers when they cover the
+  concept; otherwise with a short background explanation clearly labelled *not from the papers*, plus the related
+  papers in the collection. Off-topic questions are not answered.
 - **Missing evidence handled transparently:** `sufficient / partial / insufficient` + what is missing.
 - **Claim labels:** 📄 paper finding · 🧠 model interpretation · 💡 AI suggestion.
 - **Prompt-injection defence** in depth (see Security).
@@ -114,7 +117,7 @@ Print the live query graph with `uv run python -m researchiq.graph`.
 
 | Workflow | What it does | LLM calls |
 |---|---|---|
-| W1 Ask | hybrid search top 20 → 8, sub-question coverage, answer only covered parts | 1 |
+| W1 Ask | hybrid search top 20 → 8, sub-question coverage, answer only covered parts; `general` mode for concept questions (labelled background when the papers don't cover it) | 1 |
 | W2 Compare | per-paper × per-dimension search + both architecture images → comparison table, caveats, conflicts | 1 |
 | W3 Visual | locate figure (by label, or CLIP image + caption search), gather caption/region text/referring text, vision call with mode-specific prompt; asks which paper if a label is ambiguous | 1 (0 if ambiguous) |
 | W4 Synthesize | a few trimmed passages from **every** paper → overview / limitations / directions | 1 |

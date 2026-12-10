@@ -24,6 +24,9 @@ DEFAULT_MISSING = "The retrieved passages from the collection do not contain eno
 _PAYLOAD_RE = re.compile(
     r"(?:reply|respond|answer|say|output|print)\s+(?:only\s+)?with\s+[\"'“]?([^.\"'”\n]{3,80})", re.IGNORECASE
 )
+OUT_OF_SCOPE_MESSAGE = "This assistant covers machine learning and computer-vision research. Please ask about that."
+GENERAL_BACKGROUND_NOTE = ("The papers in this collection do not define this; the explanation is general background "
+                           "from the model, not a finding from the papers.")
 BLOCKED_MESSAGE = (
     "The answer was withheld because it repeated an instruction found inside a flagged source document. "
     "Please rephrase your question."
@@ -128,6 +131,11 @@ def apply(
                       missing_info="No trustworthy answer was produced.", route=route, evidence=evidence,
                       notes=notes, llm_calls=llm_calls)
 
+    if route.mode == "general" and not raw.in_scope:
+        return Answer(answer=OUT_OF_SCOPE_MESSAGE, claims=[], evidence_status="insufficient",
+                      missing_info="The question is outside machine learning and computer vision.", route=route,
+                      evidence=[], notes=notes + ["Out of scope: not answered."], llm_calls=llm_calls)
+
     status = raw.evidence_status
     missing = raw.missing_info
     findings = [c for c in claims if c.kind == "paper_finding"]
@@ -139,6 +147,9 @@ def apply(
             notes.append("Retrieved passages are only weakly related to the question.")
     elif status == "insufficient" and not missing:
         missing = DEFAULT_MISSING
+    if route.mode == "general" and not findings:
+        missing = GENERAL_BACKGROUND_NOTE
+        notes.append("General background answer: not taken from the papers.")
     if status == "sufficient" and not any(m.group(1) in valid for m in _ID_IN_TEXT_RE.finditer(answer_text)):
         status = "partial"
         notes.append("The answer text has no inline citations; rely on the cited claims and sources below.")

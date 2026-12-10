@@ -74,3 +74,19 @@ def test_answer_without_inline_citation_is_not_sufficient():
                     evidence_status="sufficient")
     ans = apply(raw, EVIDENCE, ROUTE, best_similarity=0.8)
     assert ans.evidence_status == "partial" and any("no inline citations" in n for n in ans.notes)
+
+
+def test_general_background_answer_is_kept_and_labelled():
+    route = Route(workflow="ask", mode="general", confidence=0.75)
+    raw = LLMAnswer(answer="General background (not from the papers): deep learning uses multi-layer networks.",
+                    claims=[Claim(text="Deep learning uses multi-layer networks", kind="model_interpretation")],
+                    evidence_status="insufficient")
+    ans = apply(raw, EVIDENCE, route, best_similarity=0.5)
+    assert ans.answer.startswith("General background") and "not a finding" in ans.missing_info
+    assert any("General background" in n for n in ans.notes)
+
+
+def test_general_out_of_scope_is_refused():
+    route = Route(workflow="ask", mode="general", confidence=0.75)
+    ans = apply(LLMAnswer(answer="Argentina won.", in_scope=False), EVIDENCE, route, best_similarity=0.3)
+    assert "machine learning" in ans.answer and ans.evidence == [] and ans.evidence_status == "insufficient"

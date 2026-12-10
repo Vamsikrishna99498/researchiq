@@ -25,7 +25,7 @@ Query (LangGraph: researchiq/graph.py) → Trust gate → Router (1 strict-schem
 Eval harness → runs the same query code → Recall@5, MRR, manual scores, failure cases
 ```
 Workflows have modes (see PRD §4 table and §6.3 FR-7 for each workflow's steps):
-- ask: `answer`, `evidence_check`
+- ask: `answer`, `evidence_check`, `general` (concept questions naming no paper: answer from the papers with citations, else labelled general background as `model_interpretation`; out-of-scope topics refused via `in_scope`)
 - compare: `named_papers`
 - visual: `chart`, `diagram`, `table`
 - synthesize: `overview`, `limitations`, `directions`

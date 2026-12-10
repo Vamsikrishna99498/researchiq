@@ -35,12 +35,20 @@ OVERVIEW_RE = re.compile(
     r"overview\s+of\s+the\s+(collection|papers|field)|common\s+themes?|recurring",
     re.IGNORECASE,
 )
+# Concept questions that name no paper: "what is deep learning", "explain self-attention", "define mAP".
+GENERAL_RE = re.compile(
+    r"^\s*(what\s+(is|are)|what's|whats|define|definition\s+of|explain|describe|how\s+(does|do)|why\s+(is|are|do|does)"
+    r"|tell\s+me\s+about|meaning\s+of)\b",
+    re.IGNORECASE,
+)
+COLLECTION_WORDS_RE = re.compile(r"\b(these|this|the)\s+(papers?|methods?|collection|authors?|models?\s+in)\b|\bpapers?\b",
+                                 re.IGNORECASE)
 DIAGRAM_RE = re.compile(r"\b(architecture|diagram|pipeline|framework|overview figure|block diagram|components|module|flow)\b", re.IGNORECASE)
 CHART_RE = re.compile(r"\b(chart|plot|graph|curve|axes|axis|legend|trend|bar|line plot|scatter)\b", re.IGNORECASE)
 TABLE_RE = re.compile(r"\b(table|ablation)\b", re.IGNORECASE)
 
 CONFIDENCE = {"figure_ref": 0.95, "compare_keywords": 0.85, "synthesis_keywords": 0.8, "evidence_keywords": 0.8,
-              "visual_keywords": 0.7, "default": 0.7}
+              "visual_keywords": 0.7, "general_keywords": 0.75, "default": 0.7}
 
 
 def figure_ref(question: str) -> str | None:
@@ -98,6 +106,8 @@ def route(question: str, papers: list[Paper], figure_lookup=None) -> Route:
     elif len(named) == 1 and (DIAGRAM_RE.search(question) or CHART_RE.search(question)):
         r = Route(workflow="visual", mode=_visual_mode(question, None, None), papers=named,
                   confidence=CONFIDENCE["visual_keywords"], reason="visual_keywords")
+    elif not named and GENERAL_RE.search(question) and not COLLECTION_WORDS_RE.search(question):
+        r = Route(workflow="ask", mode="general", confidence=CONFIDENCE["general_keywords"], reason="general_keywords")
     else:
         r = Route(workflow="ask", mode="answer", papers=named, confidence=CONFIDENCE["default"], reason="default")
 
