@@ -23,12 +23,6 @@ st.set_page_config(page_title="ResearchIQ", page_icon="📚", layout="centered")
 
 BADGES = {"paper_finding": "📄 Paper finding", "model_interpretation": "🧠 Interpretation", "ai_suggestion": "💡 AI suggestion"}
 STATUS = {"sufficient": "✅ Evidence sufficient", "partial": "⚠️ Evidence partial", "insufficient": "❌ Evidence insufficient"}
-EXAMPLES = [
-    "Explain the MambaVision architecture shown in Figure 2.",
-    "What does EoMT Table 1 show about speed and accuracy?",
-    "Compare the architectures of MambaVision and EoMT.",
-    "How many GPU-hours did it take to train MambaVision?",
-]
 _MD_SPECIAL = re.compile(r"([\\`*_{}\[\]()#+\-.!|<>~$])")
 
 
@@ -108,16 +102,10 @@ def main() -> None:
         return
 
     turns: list[dict] = st.session_state.setdefault("turns", [])
-    if not turns:
-        st.markdown("**Try asking:**")
-        for ex in EXAMPLES:
-            if st.button(ex, use_container_width=True):
-                st.session_state["pending"] = ex
-                st.rerun()
     for turn in turns:
         render_turn(turn, lib)
 
-    question = st.chat_input("Ask a question about the papers…", max_chars=1000) or st.session_state.pop("pending", None)
+    question = st.chat_input("Ask a question about the papers…", max_chars=1000)
     if question:
         with st.chat_message("user"):
             show(question)
