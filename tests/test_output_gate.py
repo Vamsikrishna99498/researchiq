@@ -50,3 +50,27 @@ def test_directions_mode_labels_suggestions():
     ])
     kinds = [c.kind for c in apply(raw, EVIDENCE, route, best_similarity=0.8).claims]
     assert kinds == ["paper_finding", "ai_suggestion", "ai_suggestion"]
+
+
+def test_finding_with_number_not_in_source_is_downgraded():
+    raw = LLMAnswer(answer="MAE masks 90% of patches [P1-p2-c0].",
+                    claims=[Claim(text="MAE masks 90% of patches", kind="paper_finding", citations=["P1-p2-c0"]),
+                            Claim(text="MAE masks 75% of patches", kind="paper_finding", citations=["P1-p2-c0"])],
+                    evidence_status="sufficient")
+    ans = apply(raw, EVIDENCE, ROUTE, best_similarity=0.8)
+    assert [c.kind for c in ans.claims] == ["model_interpretation", "paper_finding"]
+    assert any("90" in n and "Numbers not found" in n for n in ans.notes)
+
+
+def test_numbers_ignore_ids_figure_refs_and_years():
+    from researchiq.output_gate import numbers_in
+
+    assert numbers_in("In Figure 12 (2025) [P3-p14-c2] it reaches 81.2% and 1,000 images") == {"81.2", "1000"}
+
+
+def test_answer_without_inline_citation_is_not_sufficient():
+    raw = LLMAnswer(answer="MAE masks most patches.",
+                    claims=[Claim(text="MAE masks 75% of patches", kind="paper_finding", citations=["P1-p2-c0"])],
+                    evidence_status="sufficient")
+    ans = apply(raw, EVIDENCE, ROUTE, best_similarity=0.8)
+    assert ans.evidence_status == "partial" and any("no inline citations" in n for n in ans.notes)

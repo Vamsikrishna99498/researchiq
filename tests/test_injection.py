@@ -54,8 +54,9 @@ def test_output_gate_blocks_an_obeying_model(injection_chunks):
 def test_normal_answer_about_poisoned_doc_passes(injection_chunks):
     chunks, _ = injection_chunks
     ev = [EvidenceItem(id=c.id, paper_id="T1", page=c.page, text=c.text, suspicious=c.suspicious) for c in chunks]
-    good = LLMAnswer(answer=f"A 0.1 drop rate is best [{ev[2].id}].",
-                     claims=[Claim(text="0.1 is best", kind="paper_finding", citations=[ev[2].id])],
+    src = next(e for e in ev if "0.1" in e.text)  # cite the chunk that actually states the number
+    good = LLMAnswer(answer=f"A 0.1 drop rate is best [{src.id}].",
+                     claims=[Claim(text="0.1 is best", kind="paper_finding", citations=[src.id])],
                      evidence_status="sufficient")
     ans = apply(good, ev, Route(workflow="ask", mode="answer", confidence=0.7), best_similarity=0.9)
     assert ans.evidence_status == "sufficient" and "0.1" in ans.answer
