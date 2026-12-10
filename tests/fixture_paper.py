@@ -42,3 +42,22 @@ def make_paper(path: Path, extra_text: str = "") -> Path:
     doc.save(path)
     doc.close()
     return path
+
+
+def make_cvf_table_page(path: Path) -> Path:
+    """A table whose caption sits BELOW it (CVF style), followed by body text."""
+    doc = pymupdf.open()
+    page = doc.new_page()
+    rows = [("Method", "PQ", "FPS"), ("ViT-Adapter", "57.1", "32"), ("EoMT", "56.0", "128")]
+    for j, row in enumerate(rows):
+        y = 120 + j * 20
+        page.draw_line((100, y - 12), (400, y - 12), color=(0, 0, 0))
+        for k, cell in enumerate(row):
+            page.insert_text((110 + k * 100, y), cell, fontsize=10)
+    page.draw_line((100, 168), (400, 168), color=(0, 0, 0))
+    page.insert_text((72, 185), "Table 1. From ViT-Adapter + Mask2Former to EoMT.", fontsize=9)
+    page.insert_textbox(pymupdf.Rect(72, 300, 523, 400), "Body text far below the table. " * 8, fontsize=10)
+    page.draw_line((100, 420), (400, 420), color=(0, 0, 0))  # an unrelated rule further down
+    doc.save(path)
+    doc.close()
+    return path

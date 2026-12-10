@@ -41,3 +41,22 @@ def test_chunks_have_ids_pages_and_flags(tmp_path):
     assert {c.id for c in chunks} >= {"P1-fig1", "P1-tab1"}
     table_chunk = next(c for c in chunks if c.id == "P1-tab1")
     assert "Table content" in table_chunk.text
+
+
+def test_caption_styles():
+    from researchiq.ingest.parse import CAPTION_RE
+
+    for ok in ["Figure 2: The model", "Fig. 3. Results", "Figure 2 – The architecture", "Fig. 2 An overview",
+               "Table4 Evaluation of clustering", "Table 3 Evaluation", "FIGURE 1: X"]:
+        assert CAPTION_RE.match(ok), ok
+    for bad in ["Table 2 shows that", "Figure 3 illustrates the", "In Table 1, we present"]:
+        assert not CAPTION_RE.match(bad), bad
+
+
+def test_table_with_caption_below_is_cropped_above(tmp_path):
+    from tests.fixture_paper import make_cvf_table_page
+
+    doc = parse_pdf(make_cvf_table_page(tmp_path / "t.pdf"), "P2")
+    (card,) = extract_figures(doc, tmp_path / "figs")
+    assert card.bbox[1] < 110 and card.bbox[3] < 200  # table above the caption, not the rule below
+    assert "128" in card.region_text

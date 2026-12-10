@@ -83,11 +83,29 @@ def _candidates(page: pymupdf.Page, want_tables: bool) -> list[pymupdf.Rect]:
                     big.append(r + (0, -2, 0, 2))
         except Exception:
             pass
+        try:  # table rows: short or number-heavy text blocks bridge the gaps between rules
+            for x0, y0, x1, y1, text, *_ in page.get_text("blocks"):
+                if _looks_like_table_text(text):
+                    big.append(pymupdf.Rect(x0, y0, x1, y1))
+        except Exception:
+            pass
     page_rect = page.rect
     return [r & page_rect for r in big if not (r & page_rect).is_empty]
 
 
+def _looks_like_table_text(text: str) -> bool:
+    """Table cells/rows: short, or with many digits; never a caption or a long prose paragraph."""
+    t = " ".join(text.split())
+    if not t or CAPTION_START_RE.match(t) or len(t) > 400:
+        return False
+    digits = sum(ch.isdigit() for ch in t)
+    return len(t) < 80 or digits / len(t) > 0.12
+
+
+CAPTION_START_RE = re.compile(r"^(Figure|Fig\.?|Table)\s*\d+", re.IGNORECASE)
+
 MAX_GAP = 40.0  # pt; regions further apart than this belong to something else
+TIE_MARGIN = 6.0  # pt; the conventional side wins unless the other side is clearly closer
 
 
 def _grow(cands: list[pymupdf.Rect], start_y: float, downward: bool) -> pymupdf.Rect | None:
@@ -120,11 +138,18 @@ def _region(
     cands = [r for r in _candidates(page, cap.kind == "table") if in_column(r)]
     above = [r for r in cands if r.y1 <= cap_rect.y0 + 8 and r.y0 >= above_limit - 2]
     below = [r for r in cands if r.y0 >= cap_rect.y1 - 8 and r.y1 <= below_limit + 2]
+    # Conventions differ (CVF puts table captions below the table, Springer above), so grow in both
+    # directions and keep the side whose nearest region touches the caption; ties go to the usual side.
     order = [(below, True), (above, False)] if cap.kind == "table" else [(above, False), (below, True)]
-    for group, downward in order:
+    options = []
+    for rank, (group, downward) in enumerate(order):
         region = _grow(group, cap_rect.y1 if downward else cap_rect.y0, downward) if group else None
         if region is not None:
-            return (region | cap_rect) & page.rect, True
+            gap = (region.y0 - cap_rect.y1) if downward else (cap_rect.y0 - region.y1)
+            options.append((max(gap, 0.0) + (0.0 if rank == 0 else TIE_MARGIN), region))
+    if options:
+        _, region = min(options, key=lambda o: o[0])
+        return (region | cap_rect) & page.rect, True
     if cap.kind == "table":
         band = pymupdf.Rect(col0, cap_rect.y0, col1, min(cap_rect.y1 + FALLBACK_BAND, below_limit))
     else:
