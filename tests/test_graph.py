@@ -37,3 +37,9 @@ def test_visual_not_found_takes_fallback_edge(lib):  # noqa: F811
     ans = state["answer"]
     assert ans.route.workflow == "ask" and ans.route.reason == "fallback"
     assert any("Figure 9 was not found" in n for n in ans.notes) and budget.used == 1
+
+
+def test_initial_route_is_kept_after_fallback(lib):  # noqa: F811
+    with llm.call_budget():
+        ans = graph_mod.build_graph(lib).invoke({"question": "Explain Figure 9 of PatchNet"})["answer"]
+    assert ans.route.workflow == "ask" and ans.initial_route.workflow == "visual"

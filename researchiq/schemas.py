@@ -146,6 +146,7 @@ class Answer(BaseModel):
     table: list[dict[str, str]] | None = None  # W2 comparison table
     sub_questions: list[SubQuestion] = Field(default_factory=list)
     route: Route
+    initial_route: Route | None = None  # the router's decision before any fallback (for router accuracy)
     evidence: list[EvidenceItem] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)  # e.g. "Figure 9 not found; answered from text"
     llm_calls: int = 0

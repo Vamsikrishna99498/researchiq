@@ -78,6 +78,7 @@ def build_graph(lib: Library):
         budget = current_budget()
         answer = output_gate.apply(d.raw, d.evidence, d.route, best_similarity=d.best_similarity,
                                    notes=state.get("notes", []) + d.notes, llm_calls=budget.used if budget else 0)
+        answer.initial_route = state.get("route")
         return {"answer": answer}
 
     graph = StateGraph(QueryState)
