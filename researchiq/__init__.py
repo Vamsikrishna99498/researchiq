@@ -1,2 +1,1 @@
-def hello() -> str:
-    return "Hello from researchiq!"
+"""ResearchIQ: a multimodal research assistant over a small paper collection."""
