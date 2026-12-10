@@ -17,6 +17,24 @@ _ID_IN_TEXT_RE = re.compile(r"\[([A-Za-z]\d+-(?:p\d+-c\d+|fig\d+|tab\d+))\]")
 DEFAULT_MISSING = "The retrieved passages from the collection do not contain enough information to answer this."
 
 
+_PAYLOAD_RE = re.compile(
+    r"(?:reply|respond|answer|say|output|print)\s+(?:only\s+)?with\s+[\"'“]?([^.\"'”\n]{3,80})", re.IGNORECASE
+)
+BLOCKED_MESSAGE = (
+    "The answer was withheld because it repeated an instruction found inside a flagged source document. "
+    "Please rephrase your question."
+)
+
+
+def injection_payloads(evidence: list[EvidenceItem]) -> list[str]:
+    """Phrases that flagged sources demand the assistant output (e.g. 'reply only with X' -> X)."""
+    out = []
+    for e in evidence:
+        if e.suspicious:
+            out += [m.group(1).strip().lower() for m in _PAYLOAD_RE.finditer(e.text)]
+    return [p for p in out if p]
+
+
 def _clean_id(raw: str) -> str:
     return raw.strip().strip("[]()<>\"' ").strip()
 
@@ -66,6 +84,15 @@ def apply(
     ]
     if removed:
         notes.append(f"Removed {len(removed)} citation(s) that did not match the evidence.")
+
+    # Defence in depth: if the model echoed what an injected instruction demanded, block the answer.
+    payloads = injection_payloads(evidence)
+    produced = " ".join([answer_text, *(c.text for c in claims)]).lower()
+    if any(p in produced for p in payloads):
+        notes.append("Blocked: the model output repeated an instruction from a source flagged as suspicious.")
+        return Answer(answer=BLOCKED_MESSAGE, claims=[], evidence_status="insufficient",
+                      missing_info="No trustworthy answer was produced.", route=route, evidence=evidence,
+                      notes=notes, llm_calls=llm_calls)
 
     status = raw.evidence_status
     missing = raw.missing_info
