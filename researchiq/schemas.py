@@ -81,7 +81,7 @@ class Route(BaseModel):
     confidence: float = Field(ge=0.0, le=1.0)
     reason: Literal[
         "figure_ref", "compare_keywords", "evidence_keywords", "visual_keywords", "synthesis_keywords", "default",
-        "fallback", "llm", "llm_fallback",
+        "fallback", "llm", "llm_fallback", "smalltalk",
     ] = "default"
 
 

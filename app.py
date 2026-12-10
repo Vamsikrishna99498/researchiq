@@ -41,6 +41,9 @@ def get_library() -> Library:
 
 
 def render_answer(ans: Answer, lib: Library) -> None:
+    if ans.route.reason == "smalltalk":
+        show(ans.answer)
+        return
     r = ans.route
     route_label = f"{r.workflow.title()} · {r.mode.replace('_', ' ')}" + (f" · {r.figure_ref}" if r.figure_ref else "")
     st.caption(f"{STATUS[ans.evidence_status]} · {route_label} · LLM calls: {ans.llm_calls}")

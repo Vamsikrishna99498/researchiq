@@ -43,3 +43,20 @@ def test_initial_route_is_kept_after_fallback(lib):  # noqa: F811
     with llm.call_budget():
         ans = graph_mod.build_graph(lib).invoke({"question": "Explain Figure 9 of PatchNet"})["answer"]
     assert ans.route.workflow == "ask" and ans.initial_route.workflow == "visual"
+
+
+@pytest.mark.parametrize("q", ["hi", "Hello there!", "thanks!", "what can you do?", "good morning", "bye"])
+def test_smalltalk_gets_a_fixed_reply_without_llm(lib, q):  # noqa: F811
+    from tests.test_workflows import CALLS
+    from researchiq.service import answer_question
+
+    CALLS.clear()
+    ans = answer_question(q, lib)
+    assert ans.route.reason == "smalltalk" and ans.llm_calls == 0 and CALLS == [] and ans.evidence == []
+
+
+def test_greeting_with_a_real_question_goes_to_the_pipeline(lib):  # noqa: F811
+    from researchiq.service import answer_question
+
+    ans = answer_question("hi, what top-1 accuracy does PatchNet reach?", lib)
+    assert ans.route.reason != "smalltalk" and ans.llm_calls >= 1

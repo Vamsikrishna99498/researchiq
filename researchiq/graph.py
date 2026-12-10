@@ -22,6 +22,7 @@ from langgraph.graph import END, START, StateGraph
 from researchiq import output_gate
 from researchiq.library import Library
 from researchiq.query.llm import current_budget
+from researchiq.query import smalltalk
 from researchiq.query.llm_router import route_question
 from researchiq.query.trust_gate import RejectedQuestion, check_question
 from researchiq.schemas import Answer, Route
@@ -48,6 +49,13 @@ def build_graph(lib: Library):
             return {"clean_question": check_question(state["question"]), "notes": []}
         except RejectedQuestion as exc:
             return {"rejected": exc}
+
+    def smalltalk_node(state: QueryState) -> QueryState:
+        """Greetings / thanks / help: a fixed reply, no retrieval and no LLM call."""
+        route = Route(workflow="ask", mode="answer", confidence=1.0, reason="smalltalk")
+        text = smalltalk.reply(state["clean_question"], lib.papers)
+        return {"route": route, "answer": Answer(answer=text, evidence_status="sufficient", route=route,
+                                                 initial_route=route)}
 
     def router_node(state: QueryState) -> QueryState:
         result = route_question(state["clean_question"], lib.papers, lib.find_figure)
@@ -83,6 +91,7 @@ def build_graph(lib: Library):
 
     graph = StateGraph(QueryState)
     graph.add_node("trust_gate", trust_gate_node)
+    graph.add_node("smalltalk", smalltalk_node)
     graph.add_node("router", router_node)
     graph.add_node("ask", ask_node)
     graph.add_node("compare", compare_node)
@@ -91,8 +100,14 @@ def build_graph(lib: Library):
     graph.add_node("output_gate", output_gate_node)
 
     graph.add_edge(START, "trust_gate")
-    graph.add_conditional_edges("trust_gate", lambda s: "rejected" if s.get("rejected") else "ok",
-                                {"rejected": END, "ok": "router"})
+    def after_trust_gate(s: QueryState) -> str:
+        if s.get("rejected"):
+            return "rejected"
+        return "smalltalk" if smalltalk.is_smalltalk(s["clean_question"]) else "ok"
+
+    graph.add_conditional_edges("trust_gate", after_trust_gate,
+                                {"rejected": END, "smalltalk": "smalltalk", "ok": "router"})
+    graph.add_edge("smalltalk", END)
     graph.add_conditional_edges("router", lambda s: s["route"].workflow,
                                 {"ask": "ask", "compare": "compare", "visual": "visual", "synthesize": "synthesize"})
     graph.add_conditional_edges("visual", lambda s: "found" if s.get("draft") is not None else "not_found",
