@@ -10,8 +10,8 @@ ResearchIQ: a multimodal research assistant over 8–10 research papers on ONE t
 A chatbot that sends whole PDFs to an LLM is explicitly NOT acceptable. We implement a documented ingestion + retrieval pipeline.
 
 ## Agreed scope (overrides PRD)
-- **In:** file gate, parse, chunks, hybrid text index, **image embeddings of every figure/table crop (CLIP) stored in Chroma with metadata**, trust gate, prompt builder, rule-based router, W1 Ask (`answer` + `evidence_check`), **W3 Visual in full** (`chart`, `diagram`, `table`), **light W2 Compare** (`named_papers` only), output gate, Streamlit (Ask + Evaluation), injection test, eval harness on the team's golden dataset, tests.
-- **Out:** paper profiles + benchmark table, W2 `by_benchmark`, W4 Synthesize, trained router classifier (`router_train/test.yaml`), LLM verifier, LLM hybrid router, Docling, `download_papers.py` (PDFs are dropped into `data/pdfs/`).
+- **In:** file gate, parse, chunks, hybrid text index, **image embeddings of every figure/table crop (CLIP) stored in Chroma with metadata**, trust gate, prompt builder, rule-based router, W1 Ask (`answer` + `evidence_check`), **W3 Visual in full** (`chart`, `diagram`, `table`), **light W2 Compare** (`named_papers` only, reports conflicts), **light W4 Synthesize** (`overview`, `limitations`, `directions`; one call over a few trimmed passages per paper, no profiles), output gate, Streamlit (Ask + Library with PDF upload + Evaluation), injection test, eval harness on the team's golden dataset, tests.
+- **Out:** paper profiles + benchmark table, W2 `by_benchmark`, W4 `conflicts` mode, trained router classifier (`router_train/test.yaml`), LLM verifier, LLM hybrid router, Docling, `download_papers.py` (PDFs are dropped into `data/pdfs/`).
 - **LLM call budget:** ingestion makes **zero** LLM calls (figures are found by CLIP image vectors + caption/referring-text vectors, not VLM descriptions). Each user question makes **at most 5** LLM calls; enforce it in code (`llm.py` call budget), not by convention.
 
 ## Architecture in one screen
@@ -21,16 +21,17 @@ PDFs → File gate → Parse (PyMuPDF) → Text chunks + Figure cards (crop PNG,
                     Stores (Chroma): text chunks (bge-small) + BM25 · figure images (CLIP) · figure cards JSON
                                               ↑ reads
 Query → Trust gate → Router (keyword rules + regex, NOT an LLM) →
-        W1 Ask | W2 Compare (light) | W3 Visual → Output gate → Streamlit answer view
+        W1 Ask | W2 Compare (light) | W3 Visual | W4 Synthesize (light) → Output gate → Streamlit answer view
 Eval harness → runs the same query code → Recall@5, MRR, manual scores, failure cases
 ```
 Workflows have modes (see PRD §4 table and §6.3 FR-7 for each workflow's steps):
 - ask: `answer`, `evidence_check`
 - compare: `named_papers`
 - visual: `chart`, `diagram`, `table`
+- synthesize: `overview`, `limitations`, `directions`
 
 How routing works (PRD FR-6, simplified). These pieces span several modules:
-- Workflow: keyword rules + entities (figure ref → `visual`; ≥2 papers + compare words → `compare`; else `ask`). Confidence is a fixed score per matched rule.
+- Workflow (first match wins): figure ref → `visual`; ≥2 papers + compare words → `compare`; directions/limitations/overview words with no single named paper → `synthesize`; evidence words → `ask/evidence_check`; one paper + diagram/chart words → `visual`; else `ask`. Confidence is a fixed score per matched rule.
 - Mode: keyword rules (a "Table" ref → `table`; "architecture/diagram/pipeline/framework" → `diagram`; other figure refs → `chart`, refined by the figure card's `kind` when known; "enough evidence/missing" → `evidence_check`).
 - Entities are extracted in code: figure refs via regex `(Figure|Fig\.?|Table)\s*(\d+)`, paper refs via fuzzy match on catalogue titles, short names and `paper_id`.
 - Checks: `compare/named_papers` needs ≥2 papers; `visual` needs a figure ref or a paper.
@@ -48,7 +49,9 @@ researchiq/schemas.py       ALL Pydantic models (Chunk, FigureCard, Route, Claim
 researchiq/ingest/          file_gate, parse, chunk, figures, pipeline
 researchiq/stores/          index (Chroma+BM25+RRF), figure_store (CLIP image vectors + card JSON)
 researchiq/query/           trust_gate, prompt_builder, router, llm
-researchiq/workflows/       ask, compare, visual
+researchiq/workflows/       ask, compare, visual, synthesize (+ common: one call + output gate)
+researchiq/service.py       answer_question(): the single entry point used by the UI and eval
+researchiq/library.py       loaded catalogue + stores; evidence conversion
 researchiq/output_gate.py   citation check, claim labels, abstain
 researchiq/errors.py        safe user errors + error refs
 eval/                       golden dataset, run_eval.py, metrics.py, results/
@@ -101,7 +104,7 @@ uv run python eval/run_eval.py             # writes eval/results/
 7. Injection test PDF + eval harness on the golden set + results
 8. README, architecture doc, e2e test
 
-Stretch (only if everything above works): W4 `overview`/`limitations`, W2 `by_benchmark`.
+Stretch (only if everything above works): W4 `conflicts`, W2 `by_benchmark`.
 
 Evaluation and the injection test are mandatory; cut stretch items first.
 
