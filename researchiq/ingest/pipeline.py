@@ -8,17 +8,22 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import csv
 import json
+import re
+import shutil
+import tempfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from researchiq.catalogue import draft_catalogue, load_catalogue
-from researchiq.config import CATALOGUE_PATH, DATA_DIR, FIGURE_DIR, INDEX_DIR, PDF_DIR
+from researchiq.catalogue import COLUMNS, draft_catalogue, load_catalogue
+from researchiq.config import CATALOGUE_PATH, DATA_DIR, FIGURE_DIR, INDEX_DIR, MAX_PDF_BYTES, PDF_DIR
 from researchiq.errors import log_exception
 from researchiq.ingest.chunk import chunk_document, embed_text
 from researchiq.ingest.figures import extract_figures
 from researchiq.ingest.file_gate import check_pdf
 from researchiq.ingest.parse import parse_pdf
+from researchiq.library import Library
 from researchiq.schemas import Paper
 from researchiq.stores.figure_store import FigureStore
 from researchiq.stores.index import ChunkIndex
@@ -70,6 +75,61 @@ def ingest_paper(paper: Paper, pdf_path: Path, index: ChunkIndex, figures: Figur
     status.suspicious_chunks = sum(c.suspicious for c in chunks)
     status.unreadable_pages = [p.number for p in doc.pages if p.unreadable]
     status.message = "ok"
+    return status
+
+
+SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+def _append_catalogue(paper: Paper, catalogue_path: Path) -> None:
+    new = not catalogue_path.exists()
+    catalogue_path.parent.mkdir(parents=True, exist_ok=True)
+    with catalogue_path.open("a", newline="", encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=COLUMNS)
+        if new:
+            writer.writeheader()
+        writer.writerow({k: getattr(paper, k) for k in COLUMNS})
+
+
+def ingest_upload(
+    data: bytes,
+    filename: str,
+    title: str,
+    lib: Library,
+    pdf_dir: Path = PDF_DIR,
+    catalogue_path: Path = CATALOGUE_PATH,
+    figure_dir: Path = FIGURE_DIR,
+) -> FileStatus:
+    """Validate and ingest one uploaded PDF into an already-loaded library (no full rebuild)."""
+    safe = SAFE_NAME_RE.sub("_", Path(filename).name)[:120] or "upload.pdf"
+    numbers = [int(p.paper_id[1:]) for p in lib.papers if p.paper_id[1:].isdigit() and p.paper_id.startswith("P")]
+    paper = Paper(paper_id=f"P{max(numbers, default=0) + 1}", title=(title.strip() or Path(safe).stem)[:200],
+                  short_name=Path(safe).stem[:30], filename=safe)
+    if len(data) > MAX_PDF_BYTES:
+        return FileStatus(paper.paper_id, safe, False, f"File {safe} could not be processed: file is too large")
+    pdf_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:  # validate before anything lands in data/pdfs
+        tmp_path = Path(tmp) / (safe if safe.lower().endswith(".pdf") else safe + ".bin")
+        tmp_path.write_bytes(data)
+        check = check_pdf(tmp_path)
+        if not check.ok:
+            return FileStatus(paper.paper_id, safe, False, f"File {safe} could not be processed: {check.reason}")
+        target = pdf_dir / safe
+        if target.exists():
+            return FileStatus(paper.paper_id, safe, False, f"File {safe} is already in the library")
+        shutil.move(str(tmp_path), target)
+    status = ingest_paper(paper, target, lib.index, lib.figures, figure_dir)
+    if status.ok:
+        lib.papers.append(paper)
+        _append_catalogue(paper, catalogue_path)
+        (lib.index.index_dir / "papers.json").write_text(
+            json.dumps([p.model_dump() for p in lib.papers], indent=1), encoding="utf-8")
+        report_path = lib.index.index_dir / "ingest_report.json"
+        report = json.loads(report_path.read_text(encoding="utf-8")) if report_path.exists() else []
+        report.append(asdict(status))
+        report_path.write_text(json.dumps(report, indent=1), encoding="utf-8")
+    else:
+        target.unlink(missing_ok=True)
     return status
 
 

@@ -3,7 +3,8 @@
 import json
 
 from researchiq.catalogue import load_catalogue, match_papers
-from researchiq.ingest.pipeline import run
+from researchiq.ingest.pipeline import ingest_upload, run
+from researchiq.library import Library
 from researchiq.schemas import Paper
 from tests.fixture_paper import make_paper
 
@@ -35,3 +36,16 @@ def test_match_papers_by_id_short_name_and_fuzzy_title():
     assert match_papers("In masked autoencoder are scalable vision learners, ...", papers) == ["P2"]
     assert match_papers("What is attention?", papers) == []
     assert match_papers("the maestro model", papers) == []
+
+
+def test_upload_is_validated_and_ingested_incrementally(tmp_path):
+    lib = Library.load(tmp_path / "index")
+    kw = dict(pdf_dir=tmp_path / "pdfs", catalogue_path=tmp_path / "cat.csv", figure_dir=tmp_path / "figs")
+    bad = ingest_upload(b"MZ not a pdf", "../../evil.pdf", "x", lib, **kw)
+    assert not bad.ok and "not a valid PDF" in bad.message and not (tmp_path / "pdfs" / "evil.pdf").exists()
+    data = make_paper(tmp_path / "src.pdf").read_bytes()
+    ok = ingest_upload(data, "my paper (v2).pdf", "PatchNet", lib, **kw)
+    assert ok.ok and ok.paper_id == "P1" and (tmp_path / "pdfs" / "my_paper_v2_.pdf").exists()
+    assert lib.paper("P1").title == "PatchNet" and lib.index.search("convolutional stem", k=1)
+    assert [p.paper_id for p in load_catalogue(tmp_path / "cat.csv")] == ["P1"]
+    assert not ingest_upload(data, "my paper (v2).pdf", "dup", lib, **kw).ok
