@@ -1,0 +1,93 @@
+"""Output gate (PRD FR-8): enforce citations and claim labels on every model answer.
+
+- citation IDs not in the evidence shown to the model are removed (also from the answer text);
+- a `paper_finding` without a valid citation is downgraded to `model_interpretation`;
+- with no evidence, weak retrieval, or no supported findings, the answer is marked
+  `insufficient` with `missing_info`.
+"""
+
+from __future__ import annotations
+
+import re
+
+from researchiq.schemas import Answer, Claim, Conflict, EvidenceItem, LLMAnswer, Route
+
+MIN_DENSE_SIMILARITY = 0.45  # below this the best retrieved chunk is probably off-topic (bge-small cosine)
+_ID_IN_TEXT_RE = re.compile(r"\[([A-Za-z]\d+-(?:p\d+-c\d+|fig\d+|tab\d+))\]")
+DEFAULT_MISSING = "The retrieved passages from the collection do not contain enough information to answer this."
+
+
+def _clean_id(raw: str) -> str:
+    return raw.strip().strip("[]()<>\"' ").strip()
+
+
+def _filter_ids(ids: list[str], valid: set[str]) -> list[str]:
+    out = []
+    for raw in ids:
+        cid = _clean_id(raw)
+        if cid in valid and cid not in out:
+            out.append(cid)
+    return out
+
+
+def apply(
+    raw: LLMAnswer,
+    evidence: list[EvidenceItem],
+    route: Route,
+    best_similarity: float | None = None,
+    notes: list[str] | None = None,
+    llm_calls: int = 0,
+) -> Answer:
+    """Turn a raw model answer into a checked `Answer`."""
+    valid = {e.id for e in evidence}
+    notes = list(notes or [])
+    removed: set[str] = set()
+
+    claims: list[Claim] = []
+    for c in raw.claims:
+        kept = _filter_ids(c.citations, valid)
+        removed.update(_clean_id(x) for x in c.citations if _clean_id(x) not in valid)
+        kind = c.kind
+        if kind == "paper_finding" and not kept:
+            kind = "model_interpretation"
+        claims.append(Claim(text=c.text, kind=kind, citations=kept))
+
+    def strip_invalid(m: re.Match) -> str:
+        if m.group(1) in valid:
+            return m.group(0)
+        removed.add(m.group(1))
+        return ""
+
+    answer_text = _ID_IN_TEXT_RE.sub(strip_invalid, raw.answer).strip()
+    conflicts = [
+        Conflict(topic=c.topic, sources=_filter_ids(c.sources, valid), note=c.note)
+        for c in raw.conflicts
+        if len(_filter_ids(c.sources, valid)) >= 2
+    ]
+    if removed:
+        notes.append(f"Removed {len(removed)} citation(s) that did not match the evidence.")
+
+    status = raw.evidence_status
+    missing = raw.missing_info
+    findings = [c for c in claims if c.kind == "paper_finding"]
+    weak_retrieval = best_similarity is not None and best_similarity < MIN_DENSE_SIMILARITY
+    if not evidence or not findings or weak_retrieval:
+        status = "insufficient"
+        missing = missing or DEFAULT_MISSING
+        if weak_retrieval and evidence:
+            notes.append("Retrieved passages are only weakly related to the question.")
+    elif status == "insufficient" and not missing:
+        missing = DEFAULT_MISSING
+
+    return Answer(
+        answer=answer_text or "No answer could be produced from the evidence.",
+        claims=claims,
+        evidence_status=status,
+        missing_info=missing if status != "sufficient" else None,
+        conflicts=conflicts,
+        table=raw.table,
+        route=route,
+        evidence=evidence,
+        notes=notes,
+        llm_calls=llm_calls,
+    )

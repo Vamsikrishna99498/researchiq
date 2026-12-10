@@ -1,0 +1,41 @@
+"""Output gate: invented citations removed, uncited findings downgraded, weak evidence abstains."""
+
+from researchiq.output_gate import apply
+from researchiq.schemas import Claim, EvidenceItem, LLMAnswer, Route
+
+ROUTE = Route(workflow="ask", mode="answer", confidence=0.7)
+EVIDENCE = [EvidenceItem(id="P1-p2-c0", paper_id="P1", page=2, text="MAE masks 75% of patches.")]
+
+
+def test_removes_invented_ids_and_downgrades():
+    raw = LLMAnswer(
+        answer="MAE masks 75% [P1-p2-c0] and uses ViT [P9-p1-c0].",
+        claims=[
+            Claim(text="MAE masks 75% of patches", kind="paper_finding", citations=["[P1-p2-c0]", "P9-p1-c0"]),
+            Claim(text="It is fast", kind="paper_finding", citations=["P7-fig1"]),
+        ],
+        evidence_status="sufficient",
+    )
+    ans = apply(raw, EVIDENCE, ROUTE, best_similarity=0.8)
+    assert ans.claims[0].citations == ["P1-p2-c0"] and ans.claims[0].kind == "paper_finding"
+    assert ans.claims[1].kind == "model_interpretation" and ans.claims[1].citations == []
+    assert "P9-p1-c0" not in ans.answer and "[P1-p2-c0]" in ans.answer
+    assert ans.evidence_status == "sufficient" and any("Removed" in n for n in ans.notes)
+
+
+def test_no_supported_findings_is_insufficient():
+    raw = LLMAnswer(answer="Probably yes.", claims=[Claim(text="x", kind="paper_finding", citations=[])],
+                    evidence_status="sufficient")
+    ans = apply(raw, EVIDENCE, ROUTE, best_similarity=0.8)
+    assert ans.evidence_status == "insufficient" and ans.missing_info
+
+
+def test_weak_retrieval_is_insufficient():
+    raw = LLMAnswer(answer="a", claims=[Claim(text="a", kind="paper_finding", citations=["P1-p2-c0"])],
+                    evidence_status="sufficient")
+    assert apply(raw, EVIDENCE, ROUTE, best_similarity=0.1).evidence_status == "insufficient"
+
+
+def test_no_evidence_is_insufficient():
+    ans = apply(LLMAnswer(answer="a"), [], ROUTE)
+    assert ans.evidence_status == "insufficient" and ans.missing_info
