@@ -22,3 +22,9 @@ def pdf_factory(tmp_path):
         return make_pdf(tmp_path / name, **kwargs)
 
     return factory
+
+
+@pytest.fixture(autouse=True)
+def rules_router_by_default(monkeypatch):
+    """Most tests count LLM calls per workflow; the LLM router is tested explicitly in test_llm_router."""
+    monkeypatch.setenv("ROUTER_MODE", "rules")
