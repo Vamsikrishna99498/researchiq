@@ -13,9 +13,9 @@ from researchiq.query.llm import call_budget
 from researchiq.query.router import route as route_question
 from researchiq.query.trust_gate import check_question
 from researchiq.schemas import Answer, Route
-from researchiq.workflows import ask, compare, visual
+from researchiq.workflows import ask, compare, synthesize, visual
 
-WORKFLOWS = {"ask": ask.run, "compare": compare.run, "visual": visual.run}
+WORKFLOWS = {"ask": ask.run, "compare": compare.run, "visual": visual.run, "synthesize": synthesize.run}
 
 
 def plan(question: str, lib: Library) -> tuple[str, Route]:

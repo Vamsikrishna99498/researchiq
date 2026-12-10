@@ -130,3 +130,10 @@ def test_budget_caps_calls(lib):
     with pytest.raises(UserFacingError):
         answer_question("Explain Figure 1 of PatchNet", lib)
     assert len(CALLS) <= 5
+
+
+def test_synthesize_covers_every_paper_in_one_call(lib):
+    ans = answer_question("What are the main research problems addressed across the papers?", lib)
+    assert (ans.route.workflow, ans.route.mode) == ("synthesize", "overview")
+    assert {e.paper_id for e in ans.evidence} == {"P1", "P2"} and ans.llm_calls == 1
+    assert all(len(e.text) <= 900 for e in ans.evidence)
