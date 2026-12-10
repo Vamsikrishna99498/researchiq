@@ -25,8 +25,9 @@ from researchiq.query.prompt_builder import Prompt
 
 T = TypeVar("T", bound=BaseModel)
 
-# A backend takes OpenAI-style messages and returns the raw text of the reply.
-Backend = Callable[[list[dict], str, int], str]
+# A backend takes OpenAI-style messages, model, max_tokens and options
+# (response_format, temperature, timeout) and returns the raw text of the reply.
+Backend = Callable[..., str]
 
 RETRIES = 2
 BACKOFF_S = 1.5
@@ -75,20 +76,41 @@ def set_backend(backend: Backend | None) -> None:
     _backend = backend
 
 
-def _groq_backend(messages: list[dict], model: str, max_tokens: int) -> str:
-    from groq import Groq  # imported lazily so tests never need the SDK or a key
+def json_schema_format(name: str, schema: dict) -> dict:
+    """OpenAI/Groq `response_format` for strict JSON-schema (constrained) output."""
+    return {"type": "json_schema", "json_schema": {"name": name, "schema": schema, "strict": True}}
+
+
+def _groq_backend(
+    messages: list[dict],
+    model: str,
+    max_tokens: int,
+    response_format: dict | None = None,
+    temperature: float = 0.1,
+    timeout: float | None = None,
+) -> str:
+    import groq  # imported lazily so tests never need the SDK or a key
 
     settings = llm_settings()
     if not settings.api_key:
         raise LLMUnavailableError()
-    client = Groq(api_key=settings.api_key, timeout=settings.timeout_s, max_retries=0)
-    resp = client.chat.completions.create(
-        model=model,
-        messages=messages,
-        temperature=0.1,
-        max_tokens=max_tokens,
-        response_format={"type": "json_object"},
-    )
+    client = groq.Groq(api_key=settings.api_key, timeout=timeout or settings.timeout_s, max_retries=0)
+    fmt = response_format or {"type": "json_object"}
+
+    def create(fmt: dict):
+        return client.chat.completions.create(
+            model=model, messages=messages, temperature=temperature, max_tokens=max_tokens, response_format=fmt
+        )
+
+    try:
+        resp = create(fmt)
+    except groq.BadRequestError as exc:
+        if fmt.get("type") != "json_schema":
+            raise
+        # Model without strict json_schema support: same request in JSON-object mode
+        # (Pydantic validation in code still enforces the schema).
+        get_logger().warning("json_schema not supported by %s, using json_object: %s", model, exc)
+        resp = create({"type": "json_object"})
     return resp.choices[0].message.content or ""
 
 
@@ -119,43 +141,63 @@ def _parse_json(raw: str, schema: type[T]) -> T:
     return schema.model_validate(json.loads(text[start : end + 1]))
 
 
-def _send(messages: list[dict], model: str, max_tokens: int) -> str:
+def _send(messages: list[dict], model: str, max_tokens: int, retries: int = RETRIES, **opts) -> str:
     """One logical call: spends budget once, retries transport errors with backoff."""
     budget = current_budget()
     if budget is not None:
         budget.spend()
     backend = _backend or _groq_backend
     log = get_logger()
-    for attempt in range(RETRIES + 1):
+    for attempt in range(retries + 1):
         try:
             started = time.monotonic()
-            raw = backend(messages, model, max_tokens)
+            raw = backend(messages, model, max_tokens, **opts)
             log.info("llm call model=%s attempt=%d secs=%.1f", model, attempt, time.monotonic() - started)
             return raw
         except UserFacingError:
             raise
         except Exception as exc:  # provider/network errors: log details, retry, then fail safely
             log.warning("llm call failed attempt=%d: %s", attempt, exc)
-            if attempt == RETRIES:
+            if attempt == retries:
                 raise LLMUnavailableError() from exc
             time.sleep(BACKOFF_S * (2**attempt))
     raise LLMUnavailableError()
 
 
-def complete_json(prompt: Prompt, schema: type[T], *, vision: bool = False, max_tokens: int = 1200) -> T:
+def complete_json(
+    prompt: Prompt,
+    schema: type[T],
+    *,
+    vision: bool = False,
+    max_tokens: int = 1200,
+    model: str | None = None,
+    response_format: dict | None = None,
+    temperature: float = 0.1,
+    timeout: float | None = None,
+    retries: int = RETRIES,
+    repair: bool = True,
+) -> T:
     """Run a prompt and return the reply validated as `schema`.
 
-    Invalid JSON gets exactly one repair retry (which also counts against the budget).
+    Invalid JSON gets one repair retry (which also counts against the budget) unless
+    `repair=False`, in which case the validation error is raised as a ValueError.
     """
     settings = llm_settings()
-    model = settings.vision_model if vision else settings.model
+    model = model or (settings.vision_model if vision else settings.model)
     messages = _messages(prompt)
-    raw = _send(messages, model, max_tokens)
+    opts = {"temperature": temperature}
+    if response_format is not None:
+        opts["response_format"] = response_format
+    if timeout is not None:
+        opts["timeout"] = timeout
+    raw = _send(messages, model, max_tokens, retries=retries, **opts)
     try:
         return _parse_json(raw, schema)
     except (ValueError, ValidationError) as first_error:
+        if not repair:
+            raise ValueError(f"invalid structured output: {str(first_error)[:300]}") from first_error
         get_logger().warning("invalid JSON from model, repairing: %s", first_error)
-        repair = messages + [
+        repair_msgs = messages + [
             {"role": "assistant", "content": raw[:4000]},
             {
                 "role": "user",
@@ -163,7 +205,7 @@ def complete_json(prompt: Prompt, schema: type[T], *, vision: bool = False, max_
                 f"Problem: {str(first_error)[:300]}. Reply again with ONLY the corrected JSON object.",
             },
         ]
-        raw2 = _send(repair, model, max_tokens)
+        raw2 = _send(repair_msgs, model, max_tokens, retries=retries, **opts)
         try:
             return _parse_json(raw2, schema)
         except (ValueError, ValidationError) as exc:

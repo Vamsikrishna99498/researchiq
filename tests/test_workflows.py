@@ -16,7 +16,7 @@ from tests.fixture_paper import make_paper
 CALLS: list[list[dict]] = []
 
 
-def fake_backend(messages, model, max_tokens):
+def fake_backend(messages, model, max_tokens, **kw):
     """Cite the first source id in the prompt; report whether an image was attached."""
     CALLS.append(messages)
     user = messages[1]["content"]
@@ -106,7 +106,7 @@ def test_compare_builds_table_with_both_architectures(lib):
 def test_provider_down_returns_raw_evidence(lib, monkeypatch):
     monkeypatch.setattr(llm, "BACKOFF_S", 0)
 
-    def down(*a):
+    def down(*a, **kw):
         raise ConnectionError("provider down")
 
     llm.set_backend(down)
@@ -122,7 +122,7 @@ def test_injection_question_never_reaches_model(lib):
 
 
 def test_budget_caps_calls(lib):
-    def always_bad(*a):
+    def always_bad(*a, **kw):
         CALLS.append(a)
         return "not json"
 
