@@ -46,11 +46,11 @@ class LLMSettings:
 
 def llm_settings() -> LLMSettings:
     """Read LLM settings from the environment at call time (so tests can patch env vars)."""
-    model = os.getenv("LLM_MODEL", "meta-llama/llama-4-scout-17b-16e-instruct")
+    model = os.getenv("LLM_MODEL", "openai/gpt-oss-120b")
     return LLMSettings(
         provider=os.getenv("LLM_PROVIDER", "groq"),
         model=model,
-        vision_model=os.getenv("LLM_VISION_MODEL", model),
+        vision_model=os.getenv("LLM_VISION_MODEL", "qwen/qwen3.8-27b"),
         api_key=os.getenv("LLM_API_KEY", ""),
         timeout_s=float(os.getenv("LLM_TIMEOUT_S", "60")),
     )

@@ -173,7 +173,8 @@ def _send(messages: list[dict], model: str, max_tokens: int, retries: int = RETR
             raise
         except Exception as exc:  # provider/network errors: log details, retry, then fail safely
             log.warning("llm call failed attempt=%d: %s", attempt, exc)
-            if attempt == retries:
+            status = getattr(exc, "status_code", None)
+            if attempt == retries or (status is not None and 400 <= status < 500 and status not in (408, 429)):
                 raise LLMUnavailableError() from exc
             time.sleep(BACKOFF_S * (2**attempt))
     raise LLMUnavailableError()

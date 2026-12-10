@@ -93,3 +93,19 @@ def test_groq_backend_goes_through_langchain_chatgroq(monkeypatch):
     assert isinstance(seen["messages"][0], SystemMessage) and isinstance(seen["messages"][1], HumanMessage)
     assert seen["init"]["max_retries"] == 0 and seen["init"]["temperature"] == 0.0
     assert seen["bind"]["response_format"] == {"type": "json_object"}
+
+
+def test_permanent_client_errors_are_not_retried():
+    calls = []
+
+    class NotFound(Exception):
+        status_code = 404
+
+    def missing_model(m, model, n, **kw):
+        calls.append(1)
+        raise NotFound("model_not_found")
+
+    llm.set_backend(missing_model)
+    with pytest.raises(LLMUnavailableError):
+        llm.complete_json(PROMPT, LLMAnswer)
+    assert len(calls) == 1
