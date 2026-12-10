@@ -7,7 +7,7 @@ being dominated by one paper. Passages are trimmed to keep the single prompt sma
 
 from __future__ import annotations
 
-from researchiq.library import Library, hit_to_evidence
+from researchiq.library import Library
 from researchiq.query.prompt_builder import build_prompt
 from researchiq.schemas import Answer, EvidenceItem, Route
 from researchiq.workflows.common import claims_format, run_and_gate
@@ -43,14 +43,13 @@ def collect(route: Route, lib: Library, question: str) -> tuple[list[EvidenceIte
     best = 0.0
     for pid in paper_ids:
         for q in MODE_QUERIES[route.mode]:
-            for h in lib.index.search(f"{q} {question}", k=1, paper_ids=[pid], types=["text"]):
-                if h.chunk.id in seen:
+            for item in lib.retrieve(f"{q} {question}", k=1, paper_ids=[pid], types=["text"]):
+                if item.id in seen:
                     continue
-                seen.add(h.chunk.id)
-                item = hit_to_evidence(h)
+                seen.add(item.id)
                 item.text = item.text[:PASSAGE_CHARS]
                 evidence.append(item)
-                best = max(best, h.dense)
+                best = max(best, item.score)
     return evidence, best
 
 

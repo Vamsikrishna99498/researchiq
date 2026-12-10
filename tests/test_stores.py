@@ -46,3 +46,16 @@ def test_index_reloads_from_disk(stores):
     again, figs2 = ChunkIndex(tmp / "index"), FigureStore(tmp / "index")
     assert set(again.chunks) == set(index.chunks) and set(figs2.cards) == set(figs.cards)
     assert again.search("convolutional stem", k=1)
+
+
+def test_langchain_retriever_returns_documents_with_metadata(stores):
+    from langchain_core.documents import Document
+
+    from researchiq.stores.retriever import HybridRetriever, document_to_evidence
+
+    _, index, _ = stores
+    docs = HybridRetriever(index=index, k=2, types=["table"]).invoke("top-1 accuracy")
+    assert docs and all(isinstance(d, Document) for d in docs)
+    assert docs[0].metadata["id"] == "P1-tab1" and docs[0].metadata["type"] == "table"
+    ev = document_to_evidence(docs[0])
+    assert ev.id == "P1-tab1" and ev.page == 1 and 0 < ev.score <= 1

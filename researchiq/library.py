@@ -9,7 +9,8 @@ from pathlib import Path
 from researchiq.config import INDEX_DIR
 from researchiq.schemas import EvidenceItem, FigureCard, Paper
 from researchiq.stores.figure_store import FigureStore
-from researchiq.stores.index import ChunkIndex, SearchHit
+from researchiq.stores.index import ChunkIndex
+from researchiq.stores.retriever import HybridRetriever, document_to_evidence
 
 
 @dataclass
@@ -42,11 +43,16 @@ class Library:
     def find_figure(self, paper_id: str, label: str) -> FigureCard | None:
         return self.figures.find(paper_id, label)
 
+    def retriever(self, k: int = 8, candidates: int = 20, paper_ids: list[str] | None = None,
+                  types: list[str] | None = None) -> HybridRetriever:
+        """A LangChain retriever over the hybrid index with the given filters."""
+        return HybridRetriever(index=self.index, k=k, candidates=candidates, paper_ids=paper_ids, types=types)
 
-def hit_to_evidence(hit: SearchHit) -> EvidenceItem:
-    c = hit.chunk
-    return EvidenceItem(id=c.id, paper_id=c.paper_id, page=c.page, type=c.type, text=c.text,
-                        suspicious=c.suspicious, score=round(hit.dense, 3))
+    def retrieve(self, query: str, k: int = 8, candidates: int = 20, paper_ids: list[str] | None = None,
+                 types: list[str] | None = None) -> list[EvidenceItem]:
+        """Retrieve through the LangChain retriever and return citable evidence (score = dense similarity)."""
+        docs = self.retriever(k, candidates, paper_ids, types).invoke(query)
+        return [document_to_evidence(d) for d in docs]
 
 
 def card_to_evidence(card: FigureCard) -> EvidenceItem:

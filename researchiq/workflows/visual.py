@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import re
 
-from researchiq.library import Library, card_to_evidence, hit_to_evidence
+from researchiq.library import Library, card_to_evidence
 from researchiq.query.prompt_builder import build_prompt
 from researchiq.schemas import Answer, EvidenceItem, FigureCard, Route
 from researchiq.workflows import ask
@@ -53,9 +53,9 @@ def _rank_cards(question: str, route: Route, lib: Library, cards: list[FigureCar
     scores: dict[str, float] = {}
     image_hits = [h for h in lib.figures.search_images(question, k=max(len(ids), 5), paper_ids=route.papers or None)
                   if h.card.id in ids]
-    text_hits = [h for h in lib.index.search(question, k=20, paper_ids=route.papers or None, types=["figure", "table"])
-                 if h.chunk.id in ids]
-    for ranked in ([h.card.id for h in image_hits], [h.chunk.id for h in text_hits]):
+    text_hits = [e for e in lib.retrieve(question, k=20, paper_ids=route.papers or None, types=["figure", "table"])
+                 if e.id in ids]
+    for ranked in ([h.card.id for h in image_hits], [e.id for e in text_hits]):
         for r, cid in enumerate(ranked):
             scores[cid] = scores.get(cid, 0.0) + 1.0 / (RRF_K + r + 1)
     return sorted(cards, key=lambda c: scores.get(c.id, 0.0), reverse=True)
@@ -80,15 +80,15 @@ def gather(question: str, route: Route, card: FigureCard, lib: Library) -> list[
     """Evidence for one figure: the card itself, text on the same page, and conclusions for tables."""
     evidence = [card_to_evidence(card)]
     seen = {card.id}
-    page_hits = [h for h in lib.index.search(f"{card.label} {card.caption[:200]}", k=8, paper_ids=[card.paper_id],
-                                             types=["text"]) if h.chunk.page == card.page][:2]
+    page_hits = [e for e in lib.retrieve(f"{card.label} {card.caption[:200]}", k=8, paper_ids=[card.paper_id],
+                                         types=["text"]) if e.page == card.page][:2]
     extra = []
     if route.mode == "table" and CONCLUSION_RE.search(question):
-        extra = lib.index.search(f"results discussion conclusion {question}", k=3, paper_ids=[card.paper_id], types=["text"])
-    for h in page_hits + extra:
-        if h.chunk.id not in seen:
-            seen.add(h.chunk.id)
-            evidence.append(hit_to_evidence(h))
+        extra = lib.retrieve(f"results discussion conclusion {question}", k=3, paper_ids=[card.paper_id], types=["text"])
+    for e in page_hits + extra:
+        if e.id not in seen:
+            seen.add(e.id)
+            evidence.append(e)
     return evidence
 
 

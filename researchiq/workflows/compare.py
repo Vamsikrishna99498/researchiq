@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from researchiq.library import Library, card_to_evidence, hit_to_evidence
+from researchiq.library import Library, card_to_evidence
 from researchiq.query.prompt_builder import build_prompt
 from researchiq.schemas import Answer, EvidenceItem, FigureCard, Route
 from researchiq.workflows.common import claims_format, run_and_gate
@@ -84,11 +84,11 @@ def run(question: str, route: Route, lib: Library) -> Answer:
     for pid in papers:
         per_paper = 0
         for dim in dims:
-            for h in lib.index.search(f"{DIMENSION_QUERIES[dim]} {question}", k=PER_DIMENSION, paper_ids=[pid]):
-                if h.chunk.id not in seen and per_paper < MAX_TEXT_PER_PAPER:
-                    seen.add(h.chunk.id)
-                    evidence.append(hit_to_evidence(h))
-                    best = max(best, h.dense)
+            for e in lib.retrieve(f"{DIMENSION_QUERIES[dim]} {question}", k=PER_DIMENSION, paper_ids=[pid]):
+                if e.id not in seen and per_paper < MAX_TEXT_PER_PAPER:
+                    seen.add(e.id)
+                    evidence.append(e)
+                    best = max(best, e.score)
                     per_paper += 1
         if "architecture" in dims:
             card = architecture_card(pid, lib)

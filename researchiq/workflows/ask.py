@@ -3,7 +3,7 @@ One LLM call."""
 
 from __future__ import annotations
 
-from researchiq.library import Library, hit_to_evidence
+from researchiq.library import Library
 from researchiq.query.prompt_builder import build_prompt
 from researchiq.schemas import Answer, Route
 from researchiq.workflows.common import claims_format, run_and_gate
@@ -28,9 +28,8 @@ SUBQ_KEYS = ',\n  "sub_questions": [{"question": "...", "coverage": "covered | p
 
 def run(question: str, route: Route, lib: Library, notes: list[str] | None = None) -> Answer:
     """Answer a targeted question from passages anywhere in the collection (filtered by named papers)."""
-    hits = lib.index.search(question, k=TOP_K, candidates=TOP_CANDIDATES, paper_ids=route.papers or None)
-    evidence = [hit_to_evidence(h) for h in hits]
+    evidence = lib.retrieve(question, k=TOP_K, candidates=TOP_CANDIDATES, paper_ids=route.papers or None)
     task = EVIDENCE_CHECK_TASK if route.mode == "evidence_check" else ASK_TASK
     prompt = build_prompt(task, question, evidence, claims_format(SUBQ_KEYS))
-    best = max((h.dense for h in hits), default=0.0)
+    best = max((e.score for e in evidence), default=0.0)
     return run_and_gate(prompt, evidence, route, best_similarity=best, notes=notes)
