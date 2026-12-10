@@ -43,9 +43,15 @@ architecture figures, one per paper, in the order listed in the sources).
 - In "answer", summarise the key similarities and differences, including one methodological difference.
 - Comparability caveats: for results, check same dataset/split, same metric, similar model size, same baselines.
   State each mismatch as a "model_interpretation" claim.
+- Conflicts: if the papers report different numbers for the same benchmark and metric, or make claims that
+  contradict each other, add an entry to "conflicts" citing a source from EACH side and explaining the likely
+  reason (different setting, model size, split, metric definition, ...). Leave "conflicts" empty if there are none.
 - Never fill a cell from outside knowledge."""
 
-TABLE_KEY = ',\n  "table": [{"dimension": "method", "P1": "... [P1-p3-c0]", "P2": "..."}]'
+TABLE_KEY = (
+    ',\n  "table": [{"dimension": "method", "P1": "... [P1-p3-c0]", "P2": "..."}]'
+    ',\n  "conflicts": [{"topic": "what differs", "sources": ["id from paper A", "id from paper B"], "note": "likely reason"}]'
+)
 
 
 def dimensions_for(question: str) -> list[str]:

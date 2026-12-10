@@ -55,6 +55,10 @@ def render_answer(ans: Answer, lib: Library) -> None:
     if ans.table:
         st.subheader("Comparison")
         st.dataframe(ans.table, use_container_width=True)
+    if ans.conflicts:
+        st.subheader("Conflicting evidence")
+        for c in ans.conflicts:
+            show(f"⚖️ {c.topic}: {c.note}  [{', '.join(c.sources)}]")
     if ans.sub_questions:
         st.subheader("Sub-questions")
         for sq in ans.sub_questions:

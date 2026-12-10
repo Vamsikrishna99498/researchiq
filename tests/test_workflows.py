@@ -29,6 +29,8 @@ def fake_backend(messages, model, max_tokens):
         "evidence_status": "sufficient",
         "missing_info": None,
         "table": [{"dimension": "method", "P1": "stem", "P2": "stem"}],
+        "conflicts": [{"topic": "top-1", "sources": ids[:2], "note": "different setting"},
+                      {"topic": "made up", "sources": ["P9-p1-c0", first], "note": "invented"}],
         "readable": True,
     })
 
@@ -97,6 +99,8 @@ def test_compare_builds_table_with_both_architectures(lib):
     assert {e.paper_id for e in ans.evidence} == {"P1", "P2"}
     assert {"P1-fig1", "P2-fig1"} <= {e.id for e in ans.evidence}
     assert has_image(CALLS[0]) and ans.llm_calls == 1
+    assert "conflicts" in CALLS[0][0]["content"]
+    assert [c.topic for c in ans.conflicts] == ["top-1"]  # the conflict citing an invented id is dropped
 
 
 def test_provider_down_returns_raw_evidence(lib, monkeypatch):
