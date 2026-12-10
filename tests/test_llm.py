@@ -109,3 +109,21 @@ def test_permanent_client_errors_are_not_retried():
     with pytest.raises(LLMUnavailableError):
         llm.complete_json(PROMPT, LLMAnswer)
     assert len(calls) == 1
+
+
+def test_rate_limit_waits_for_provider_hint(monkeypatch):
+    waits, calls = [], []
+
+    class RateLimited(Exception):
+        status_code = 429
+
+    def limited_once(m, model, n, **kw):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RateLimited("Rate limit reached ... Please try again in 7.5s. Need more tokens?")
+        return '{"answer": "ok"}'
+
+    monkeypatch.setattr(llm.time, "sleep", waits.append)
+    llm.set_backend(limited_once)
+    assert llm.complete_json(PROMPT, LLMAnswer).answer == "ok"
+    assert waits == [8.0] and len(calls) == 2

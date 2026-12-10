@@ -156,6 +156,26 @@ def _parse_json(raw: str, schema: type[T]) -> T:
     return schema.model_validate(json.loads(text[start : end + 1]))
 
 
+MAX_RATE_LIMIT_WAIT_S = 30.0
+_TRY_AGAIN_RE = re.compile(r"try again in ([0-9.]+)\s*(ms|s)", re.IGNORECASE)
+
+
+def _rate_limit_wait(exc: Exception) -> float:
+    """Seconds to wait after a 429: the provider's retry-after / 'try again in Xs', capped."""
+    wait = None
+    response = getattr(exc, "response", None)
+    headers = getattr(response, "headers", None) or {}
+    try:
+        wait = float(headers.get("retry-after")) if headers.get("retry-after") else None
+    except (TypeError, ValueError):
+        wait = None
+    if wait is None:
+        m = _TRY_AGAIN_RE.search(str(exc))
+        if m:
+            wait = float(m.group(1)) / (1000 if m.group(2).lower() == "ms" else 1)
+    return min((wait if wait is not None else 5.0) + 0.5, MAX_RATE_LIMIT_WAIT_S)
+
+
 def _send(messages: list[dict], model: str, max_tokens: int, retries: int = RETRIES, **opts) -> str:
     """One logical call: spends budget once, retries transport errors with backoff."""
     budget = current_budget()
@@ -176,7 +196,7 @@ def _send(messages: list[dict], model: str, max_tokens: int, retries: int = RETR
             status = getattr(exc, "status_code", None)
             if attempt == retries or (status is not None and 400 <= status < 500 and status not in (408, 429)):
                 raise LLMUnavailableError() from exc
-            time.sleep(BACKOFF_S * (2**attempt))
+            time.sleep(_rate_limit_wait(exc) if status == 429 else BACKOFF_S * (2**attempt))
     raise LLMUnavailableError()
 
 
