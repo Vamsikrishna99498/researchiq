@@ -17,7 +17,7 @@ import re
 
 from researchiq.library import Library, card_to_evidence
 from researchiq.query.prompt_builder import build_prompt
-from researchiq.schemas import EvidenceItem, FigureCard, Route
+from researchiq.schemas import EvidenceItem, FigureCard, LLMAnswer, Route
 from researchiq.workflows.common import Draft, claims_format, generate
 
 RRF_K = 60
@@ -96,8 +96,30 @@ def not_found_note(route: Route, lib: Library) -> str:
     return f"{route.figure_ref or 'A matching figure'} was not found{where}; answered from the text instead."
 
 
+def ambiguous_papers(route: Route, lib: Library) -> list[str]:
+    """Papers that all have the referenced figure/table when the question names no paper."""
+    if not route.figure_ref or route.papers:
+        return []
+    ids = sorted({c.paper_id for c in lib.figures.cards.values() if c.label.lower() == route.figure_ref.lower()})
+    return ids if len(ids) > 1 else []
+
+
+def clarification(route: Route, lib: Library, paper_ids: list[str]) -> Draft:
+    """Ask which paper is meant instead of guessing (no LLM call)."""
+    names = ", ".join(f"{pid} {lib.paper(pid).short_name or lib.title(pid)}" for pid in paper_ids)
+    example = lib.paper(paper_ids[0]).short_name or paper_ids[0]
+    text = (f"{route.figure_ref} appears in {len(paper_ids)} papers ({names}). Which paper do you mean? "
+            f"For example: \"Explain {route.figure_ref} of {example}\".")
+    raw = LLMAnswer(answer=text, evidence_status="insufficient",
+                    missing_info=f"The question does not say which paper's {route.figure_ref} it is about.")
+    return Draft(raw=raw, evidence=[], route=route, notes=["Not answered: the figure reference is ambiguous."])
+
+
 def run(question: str, route: Route, lib: Library) -> Draft | None:
     """Interpret a figure/table. Returns None if it cannot be found (the graph falls back to W1)."""
+    candidates = ambiguous_papers(route, lib)
+    if candidates:
+        return clarification(route, lib, candidates)
     card = locate(question, route, lib)
     if card is None:
         return None

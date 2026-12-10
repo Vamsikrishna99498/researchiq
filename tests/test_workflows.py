@@ -153,3 +153,10 @@ def test_llm_router_end_to_end_uses_two_calls(lib, monkeypatch):
     ans = answer_question("How is HybridNet put together? Walk me through its components.", lib)
     assert ans.route.reason == "llm" and (ans.route.workflow, ans.route.mode) == ("visual", "diagram")
     assert ans.evidence[0].id == "P2-fig1" and ans.llm_calls == 2 and CALLS[0] == "router"
+
+
+def test_ambiguous_figure_asks_which_paper_without_llm_call(lib):
+    ans = answer_question("Explain Figure 1", lib)
+    assert ans.llm_calls == 0 and CALLS == []
+    assert ans.evidence_status == "insufficient" and "Which paper" in ans.answer
+    assert "PatchNet" in ans.answer and "HybridNet" in ans.answer
