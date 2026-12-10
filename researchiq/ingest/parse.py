@@ -15,7 +15,9 @@ import pymupdf
 
 from researchiq.errors import get_logger
 
-CAPTION_RE = re.compile(r"^\s*(Figure|Fig\.?|Table)\s*(\d+)\s*[:.|]", re.IGNORECASE)
+# "Figure 2: ..." / "Fig. 2. ..." / "Figure 2 – ..." (CVF) / "Fig. 2 An overview" and "Table4 Evaluation" (Springer).
+# Without punctuation the next word must be capitalised, so "Table 2 shows ..." in body text is not a caption.
+CAPTION_RE = re.compile(r"^\s*((?i:Figure|Fig\.?|Table))\s*(\d+)\s*(?:[:.|\u2013\u2014-]|\s+(?=[A-Z]))")
 NUMBERED_HEADING_RE = re.compile(r"^(\d+(\.\d+){0,2}|[A-H](\.\d+){0,2})\.?\s+[A-Z][\w\- ,:&()]{1,80}$")
 KNOWN_HEADINGS = {
     "abstract", "introduction", "related work", "background", "method", "methods", "methodology",
