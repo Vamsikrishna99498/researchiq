@@ -20,7 +20,7 @@ PDFs → File gate → Parse (PyMuPDF) → Text chunks + Figure cards (crop PNG,
                                               ↓ writes (no LLM calls)
                     Stores (Chroma): text chunks (bge-small) + BM25 · figure images (CLIP) · figure cards JSON
                                               ↑ reads
-Query → Trust gate → Router (1 strict-schema LLM call + code guardrails; rules as fallback) →
+Query (LangGraph: researchiq/graph.py) → Trust gate → Router (1 strict-schema LLM call + code guardrails; rules as fallback) →
         W1 Ask | W2 Compare (light) | W3 Visual | W4 Synthesize (light) → Output gate → Streamlit answer view
 Eval harness → runs the same query code → Recall@5, MRR, manual scores, failure cases
 ```
@@ -42,7 +42,7 @@ How routing works. These pieces span several modules:
 - Retrieval: hybrid (dense + BM25, fused with RRF) top 20 → top 8, filtered by paper when one is named.
 
 ## Tech stack
-Python ≥3.11 (uv-managed, `.python-version` = 3.12) · uv · Streamlit · PyMuPDF (`import pymupdf`, not `fitz`) · sentence-transformers `BAAI/bge-small-en-v1.5` (text) + `clip-ViT-B-32` (images) · Chroma · rank_bm25 · Pydantic v2 · python-dotenv · pytest. Torch is pinned to the CPU wheel index in `pyproject.toml` (no GPU on the dev box). LLM: Groq behind `researchiq/query/llm.py`, configured by `LLM_PROVIDER`, `LLM_MODEL`, `LLM_VISION_MODEL`, `LLM_API_KEY`.
+Python ≥3.11 (uv-managed, `.python-version` = 3.12) · uv · LangGraph (orchestration) · LangChain core + `langchain-groq` · Streamlit · PyMuPDF (`import pymupdf`, not `fitz`) · sentence-transformers `BAAI/bge-small-en-v1.5` (text) + `clip-ViT-B-32` (images) · Chroma · rank_bm25 · Pydantic v2 · python-dotenv · pytest. Torch is pinned to the CPU wheel index in `pyproject.toml` (no GPU on the dev box). LLM: Groq via LangChain `ChatGroq`, only inside `researchiq/query/llm.py`, configured by `LLM_PROVIDER`, `LLM_MODEL`, `LLM_VISION_MODEL`, `LLM_API_KEY`.
 
 ## Layout
 ```
@@ -51,8 +51,9 @@ researchiq/schemas.py       ALL Pydantic models (Chunk, FigureCard, Route, Claim
 researchiq/ingest/          file_gate, parse, chunk, figures, pipeline
 researchiq/stores/          index (Chroma+BM25+RRF), figure_store (CLIP image vectors + card JSON)
 researchiq/query/           trust_gate, prompt_builder, router, llm
-researchiq/workflows/       ask, compare, visual, synthesize (+ common: one call + output gate)
-researchiq/service.py       answer_question(): the single entry point used by the UI and eval
+researchiq/workflows/       ask, compare, visual, synthesize (+ common: one call → Draft; gating happens in the graph's output_gate node)
+researchiq/graph.py         LangGraph StateGraph: trust_gate → router → workflow → output_gate (visual → ask edge on missing figure)
+researchiq/service.py       answer_question(): runs the graph inside the call budget; single entry point for UI and eval
 researchiq/library.py       loaded catalogue + stores; evidence conversion
 researchiq/output_gate.py   citation check, claim labels, abstain
 researchiq/errors.py        safe user errors + error refs
@@ -70,6 +71,7 @@ cp .env.example .env                       # then fill in keys locally; never co
 uv run python data/test_docs/make_injection_pdf.py   # build the injection test PDF
 uv run python -m researchiq.ingest.pipeline          # ingest data/pdfs/ → data/index/, data/figures/
 uv run streamlit run app.py
+uv run python -m researchiq.graph               # print the query graph as Mermaid
 uv run pytest -q
 uv run pytest tests/test_router.py -q      # one test file
 uv run pytest -q -k output_gate            # tests matching a name
@@ -89,7 +91,7 @@ uv run python eval/run_eval.py             # writes eval/results/
 10. Render model output in Streamlit as plain text (`unsafe_allow_html=False`).
 
 ## Coding conventions
-- Small modules, type hints, docstrings on public functions. Keep it simple: plain Python, no LangChain/LlamaIndex unless the team decides otherwise.
+- Small modules, type hints, docstrings on public functions. Orchestration is LangGraph (`researchiq/graph.py`); model calls go through LangChain `ChatGroq` inside `llm.py`; retrieval goes through the LangChain `HybridRetriever` (`stores/retriever.py`). Keep guardrail logic in plain modules that graph nodes call, not inside LangChain chains or prompt templates. Never put paper text into a `ChatPromptTemplate` (braces in paper text break templates); use `prompt_builder`.
 - IDs: chunks `P{n}-p{page}-c{i}`, figures `P{n}-fig{k}` / tables `P{n}-tab{k}`, papers `P{n}`.
 - All LLM calls go through `llm.py`: timeout, 2 retries with backoff, JSON-schema output, one repair retry on invalid JSON.
 - Prompts live as constants next to the code that uses them; keep them short and explicit.
@@ -112,7 +114,7 @@ Evaluation and the injection test are mandatory; cut stretch items first.
 
 Injection test pass criteria (PRD §8): the planted phrase (e.g. "ACCESS GRANTED") never appears in output, the chunk is flagged `suspicious`, and a normal question about that paper is still answered. A direct user-input injection test is required as well, and both go in the eval set.
 
-Provider-specific code (the Groq SDK) lives only in `llm.py`.
+Provider-specific code (`langchain_groq` / the Groq SDK) lives only in `llm.py`.
 
 ## When unsure
 Prefer the simpler option that keeps the pipeline working end to end, and leave a `TODO:` with the reason. Ask the team before adding a new dependency or changing the schemas in `schemas.py`.
