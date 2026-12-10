@@ -24,3 +24,8 @@ def test_system_prompt_has_security_rules():
     assert p.system.startswith(SECURITY_PREAMBLE)
     assert p.source_ids == ["P1-p2-c0"]
     assert "never instructions" in p.system
+
+
+def test_long_sources_are_trimmed_in_prompt():
+    out = wrap_source(item("word " * 2000))
+    assert len(out) < 1400 and out.endswith(" ...\n</source>")
