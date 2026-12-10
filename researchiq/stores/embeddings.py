@@ -11,18 +11,24 @@ from researchiq.config import IMAGE_EMBED_MODEL, TEXT_EMBED_MODEL
 BGE_QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
 
 
-@lru_cache(maxsize=1)
-def _text_model():
+def _load(name: str):
+    """Load from the local HF cache first (avoids slow hub checks); download only if missing."""
     from sentence_transformers import SentenceTransformer
 
-    return SentenceTransformer(TEXT_EMBED_MODEL, device="cpu")
+    try:
+        return SentenceTransformer(name, device="cpu", local_files_only=True)
+    except Exception:
+        return SentenceTransformer(name, device="cpu")
+
+
+@lru_cache(maxsize=1)
+def _text_model():
+    return _load(TEXT_EMBED_MODEL)
 
 
 @lru_cache(maxsize=1)
 def _clip_model():
-    from sentence_transformers import SentenceTransformer
-
-    return SentenceTransformer(IMAGE_EMBED_MODEL, device="cpu")
+    return _load(IMAGE_EMBED_MODEL)
 
 
 def embed_passages(texts: list[str]) -> np.ndarray:
