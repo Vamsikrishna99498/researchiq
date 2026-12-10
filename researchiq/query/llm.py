@@ -1,4 +1,4 @@
-"""The single gateway to the hosted LLM (Groq).
+"""The single gateway to the hosted LLM (Groq via LangChain ChatGroq).
 
 Every call: timeout, 2 retries with backoff on transport errors, JSON-object output parsed
 into a Pydantic model, one repair retry on invalid JSON, and a per-question call budget.
@@ -81,6 +81,14 @@ def json_schema_format(name: str, schema: dict) -> dict:
     return {"type": "json_schema", "json_schema": {"name": name, "schema": schema, "strict": True}}
 
 
+def _to_langchain(messages: list[dict]) -> list:
+    """OpenAI-style dicts -> LangChain messages (multimodal content parts are passed through)."""
+    from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+
+    kinds = {"system": SystemMessage, "user": HumanMessage, "assistant": AIMessage}
+    return [kinds[m["role"]](content=m["content"]) for m in messages]
+
+
 def _groq_backend(
     messages: list[dict],
     model: str,
@@ -89,29 +97,36 @@ def _groq_backend(
     temperature: float = 0.1,
     timeout: float | None = None,
 ) -> str:
-    import groq  # imported lazily so tests never need the SDK or a key
+    """Groq through LangChain's ChatGroq. Retries, budget and parsing stay in this module."""
+    import groq
+    from langchain_groq import ChatGroq  # imported lazily so tests never need a key
 
     settings = llm_settings()
     if not settings.api_key:
         raise LLMUnavailableError()
-    client = groq.Groq(api_key=settings.api_key, timeout=timeout or settings.timeout_s, max_retries=0)
+    chat = ChatGroq(
+        model=model,
+        api_key=settings.api_key,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        timeout=timeout or settings.timeout_s,
+        max_retries=0,
+    )
+    lc_messages = _to_langchain(messages)
     fmt = response_format or {"type": "json_object"}
-
-    def create(fmt: dict):
-        return client.chat.completions.create(
-            model=model, messages=messages, temperature=temperature, max_tokens=max_tokens, response_format=fmt
-        )
-
     try:
-        resp = create(fmt)
+        reply = chat.bind(response_format=fmt).invoke(lc_messages)
     except groq.BadRequestError as exc:
         if fmt.get("type") != "json_schema":
             raise
         # Model without strict json_schema support: same request in JSON-object mode
         # (Pydantic validation in code still enforces the schema).
         get_logger().warning("json_schema not supported by %s, using json_object: %s", model, exc)
-        resp = create({"type": "json_object"})
-    return resp.choices[0].message.content or ""
+        reply = chat.bind(response_format={"type": "json_object"}).invoke(lc_messages)
+    content = reply.content
+    return content if isinstance(content, str) else "".join(
+        part.get("text", "") if isinstance(part, dict) else str(part) for part in content
+    )
 
 
 def _image_part(path: str) -> dict:

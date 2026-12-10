@@ -65,3 +65,31 @@ def test_no_repair_and_no_retries_make_exactly_one_call():
                           response_format=llm.json_schema_format("x", {"type": "object"}))
     assert budget.used == 1 and len(calls) == 1
     assert calls[0]["response_format"]["json_schema"]["strict"] is True and calls[0]["temperature"] == 0.0
+
+
+def test_groq_backend_goes_through_langchain_chatgroq(monkeypatch):
+    import langchain_groq
+    from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+
+    seen = {}
+
+    class FakeChat:
+        def __init__(self, **kwargs):
+            seen["init"] = kwargs
+
+        def bind(self, **kwargs):
+            seen["bind"] = kwargs
+            return self
+
+        def invoke(self, messages):
+            seen["messages"] = messages
+            return AIMessage(content='{"answer": "via langchain"}')
+
+    monkeypatch.setattr(langchain_groq, "ChatGroq", FakeChat)
+    monkeypatch.setenv("LLM_API_KEY", "test-key")
+    llm.set_backend(None)
+    prompt = build_prompt("t", "q", [], "json")
+    assert llm.complete_json(prompt, LLMAnswer, temperature=0.0).answer == "via langchain"
+    assert isinstance(seen["messages"][0], SystemMessage) and isinstance(seen["messages"][1], HumanMessage)
+    assert seen["init"]["max_retries"] == 0 and seen["init"]["temperature"] == 0.0
+    assert seen["bind"]["response_format"] == {"type": "json_object"}
