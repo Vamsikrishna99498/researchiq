@@ -39,3 +39,14 @@ def test_weak_retrieval_is_insufficient():
 def test_no_evidence_is_insufficient():
     ans = apply(LLMAnswer(answer="a"), [], ROUTE)
     assert ans.evidence_status == "insufficient" and ans.missing_info
+
+
+def test_directions_mode_labels_suggestions():
+    route = Route(workflow="synthesize", mode="directions", confidence=0.8)
+    raw = LLMAnswer(answer="a", claims=[
+        Claim(text="MAE masks 75%", kind="paper_finding", citations=["P1-p2-c0"]),
+        Claim(text="Study adaptive masking", kind="model_interpretation", citations=["P1-p2-c0"]),
+        Claim(text="Uncited 'finding'", kind="paper_finding", citations=[]),
+    ])
+    kinds = [c.kind for c in apply(raw, EVIDENCE, route, best_similarity=0.8).claims]
+    assert kinds == ["paper_finding", "ai_suggestion", "ai_suggestion"]

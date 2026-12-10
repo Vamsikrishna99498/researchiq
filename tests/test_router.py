@@ -23,6 +23,12 @@ PAPERS = [
         ("Does the collection have enough evidence about video models? What is missing?", "ask", "evidence_check"),
         ("Explain the architecture of MAE", "visual", "diagram"),
         ("What masking ratio does MAE use?", "ask", "answer"),
+        ("What are the main research problems addressed by the selected papers, and how do approaches differ?",
+         "synthesize", "overview"),
+        ("Which limitations are explicitly acknowledged by the authors? Are there recurring ones?",
+         "synthesize", "limitations"),
+        ("What limitations does MAE acknowledge?", "ask", "answer"),
+        ("Suggest three possible research directions based on the reviewed papers", "synthesize", "directions"),
     ],
 )
 def test_routes(q, workflow, mode):

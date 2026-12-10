@@ -2,6 +2,7 @@
 
 - citation IDs not in the evidence shown to the model are removed (also from the answer text);
 - a `paper_finding` without a valid citation is downgraded to `model_interpretation`;
+- in `directions` mode every claim that is not a cited finding is an `ai_suggestion`;
 - with no evidence, weak retrieval, or no supported findings, the answer is marked
   `insufficient` with `missing_info`.
 """
@@ -68,6 +69,8 @@ def apply(
         kind = c.kind
         if kind == "paper_finding" and not kept:
             kind = "model_interpretation"
+        if route.mode == "directions" and kind != "paper_finding":
+            kind = "ai_suggestion"  # research directions are never presented as findings
         claims.append(Claim(text=c.text, kind=kind, citations=kept))
 
     def strip_invalid(m: re.Match) -> str:

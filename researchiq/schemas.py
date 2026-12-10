@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 FigureKind = Literal["chart", "diagram", "table", "other"]
 ClaimKind = Literal["paper_finding", "model_interpretation", "ai_suggestion"]
 EvidenceStatus = Literal["sufficient", "partial", "insufficient"]
-Workflow = Literal["ask", "compare", "visual"]
+Workflow = Literal["ask", "compare", "visual", "synthesize"]
 
 
 class Paper(BaseModel):
@@ -73,12 +73,15 @@ class Route(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     workflow: Workflow
-    mode: Literal["answer", "evidence_check", "named_papers", "chart", "diagram", "table"]
+    mode: Literal[
+        "answer", "evidence_check", "named_papers", "chart", "diagram", "table", "overview", "limitations", "directions"
+    ]
     papers: list[str] = Field(default_factory=list)
     figure_ref: str | None = None  # normalised, e.g. "Figure 3" / "Table 2"
     confidence: float = Field(ge=0.0, le=1.0)
     reason: Literal[
-        "figure_ref", "compare_keywords", "evidence_keywords", "visual_keywords", "default", "fallback"
+        "figure_ref", "compare_keywords", "evidence_keywords", "visual_keywords", "synthesis_keywords", "default",
+        "fallback",
     ] = "default"
 
 
