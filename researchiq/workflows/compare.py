@@ -10,8 +10,8 @@ import re
 
 from researchiq.library import Library, card_to_evidence
 from researchiq.query.prompt_builder import build_prompt
-from researchiq.schemas import Answer, EvidenceItem, FigureCard, Route
-from researchiq.workflows.common import claims_format, run_and_gate
+from researchiq.schemas import EvidenceItem, FigureCard, Route
+from researchiq.workflows.common import Draft, claims_format, generate
 
 MAX_PAPERS = 3
 PER_DIMENSION = 2
@@ -74,7 +74,7 @@ def architecture_card(paper_id: str, lib: Library) -> FigureCard | None:
     return min(pool, key=lambda c: c.number)
 
 
-def run(question: str, route: Route, lib: Library) -> Answer:
+def run(question: str, route: Route, lib: Library) -> Draft:
     papers = route.papers[:MAX_PAPERS]
     dims = dimensions_for(question)
     evidence: list[EvidenceItem] = []
@@ -103,5 +103,5 @@ def run(question: str, route: Route, lib: Library) -> Answer:
     task = f"{COMPARE_TASK}\nPapers: {names}\nDimensions: {', '.join(dims)}"
     prompt = build_prompt(task, question, evidence, claims_format(TABLE_KEY), images=images)
     notes = [f"Compared {len(papers)} papers on: {', '.join(dims)}."]
-    return run_and_gate(prompt, evidence, route, vision=bool(images), best_similarity=best, notes=notes,
+    return generate(prompt, evidence, route, vision=bool(images), best_similarity=best, notes=notes,
                         max_tokens=1800)

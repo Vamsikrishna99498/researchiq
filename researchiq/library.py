@@ -13,7 +13,7 @@ from researchiq.stores.index import ChunkIndex
 from researchiq.stores.retriever import HybridRetriever, document_to_evidence
 
 
-@dataclass
+@dataclass(eq=False)  # hashable by identity, so the compiled graph can be cached per library
 class Library:
     papers: list[Paper]
     index: ChunkIndex

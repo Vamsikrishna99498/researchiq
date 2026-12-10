@@ -7,8 +7,8 @@ Steps (PRD FR-7):
 3. `table` questions about conclusions also pull the paper's results/discussion/conclusion text.
 4. One vision call with a mode-specific prompt.
 5. Unreadable → say so, never guess values.
-6. Figure not found → hand back to W1 once, with a note.
-One LLM call (two if it falls back to W1).
+6. Figure not found → return None; the graph then routes to W1 once, with a note.
+One LLM call.
 """
 
 from __future__ import annotations
@@ -17,9 +17,8 @@ import re
 
 from researchiq.library import Library, card_to_evidence
 from researchiq.query.prompt_builder import build_prompt
-from researchiq.schemas import Answer, EvidenceItem, FigureCard, Route
-from researchiq.workflows import ask
-from researchiq.workflows.common import claims_format, run_and_gate
+from researchiq.schemas import EvidenceItem, FigureCard, Route
+from researchiq.workflows.common import Draft, claims_format, generate
 
 RRF_K = 60
 CONCLUSION_RE = re.compile(r"conclu|claim|support|indicat|suggest|author|finding|relate", re.IGNORECASE)
@@ -92,14 +91,16 @@ def gather(question: str, route: Route, card: FigureCard, lib: Library) -> list[
     return evidence
 
 
-def run(question: str, route: Route, lib: Library) -> Answer:
-    """Interpret a figure/table; fall back to W1 if it cannot be found."""
+def not_found_note(route: Route, lib: Library) -> str:
+    where = f" in {lib.title(route.papers[0])}" if route.papers else ""
+    return f"{route.figure_ref or 'A matching figure'} was not found{where}; answered from the text instead."
+
+
+def run(question: str, route: Route, lib: Library) -> Draft | None:
+    """Interpret a figure/table. Returns None if it cannot be found (the graph falls back to W1)."""
     card = locate(question, route, lib)
     if card is None:
-        where = f" in {lib.title(route.papers[0])}" if route.papers else ""
-        note = f"{route.figure_ref or 'A matching figure'} was not found{where}; answered from the text instead."
-        fallback = Route(workflow="ask", mode="answer", papers=route.papers, confidence=route.confidence, reason="fallback")
-        return ask.run(question, fallback, lib, notes=[note])
+        return None
 
     mode = route.mode if route.mode in MODE_TASKS else ("table" if card.kind == "table" else "chart")
     route = route.model_copy(update={"mode": mode, "papers": [card.paper_id], "figure_ref": card.label})
@@ -109,5 +110,4 @@ def run(question: str, route: Route, lib: Library) -> Answer:
         notes.append("The figure region was located approximately; the crop may be incomplete.")
     prompt = build_prompt(MODE_TASKS[mode] + COMMON_RULES, question, evidence, claims_format(READABLE_KEY),
                           images=[card.image_path])
-    answer = run_and_gate(prompt, evidence, route, vision=True, notes=notes, max_tokens=1400)
-    return answer
+    return generate(prompt, evidence, route, vision=True, notes=notes, max_tokens=1400)

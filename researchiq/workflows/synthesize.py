@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from researchiq.library import Library
 from researchiq.query.prompt_builder import build_prompt
-from researchiq.schemas import Answer, EvidenceItem, Route
-from researchiq.workflows.common import claims_format, run_and_gate
+from researchiq.schemas import EvidenceItem, Route
+from researchiq.workflows.common import Draft, claims_format, generate
 
 PASSAGE_CHARS = 900
 MODE_QUERIES = {
@@ -53,7 +53,7 @@ def collect(route: Route, lib: Library, question: str) -> tuple[list[EvidenceIte
     return evidence, best
 
 
-def run(question: str, route: Route, lib: Library) -> Answer:
+def run(question: str, route: Route, lib: Library) -> Draft:
     evidence, best = collect(route, lib, question)
     papers = sorted({e.paper_id for e in evidence})
     names = "; ".join(f"{pid} = {lib.title(pid)}" for pid in papers)
@@ -62,4 +62,4 @@ def run(question: str, route: Route, lib: Library) -> Answer:
     notes = [f"Synthesised over {len(papers)} papers ({len(evidence)} passages)."]
     if route.mode == "directions":
         notes.append("Research directions are AI-generated suggestions, not findings from the papers.")
-    return run_and_gate(prompt, evidence, route, best_similarity=best, notes=notes, max_tokens=1800)
+    return generate(prompt, evidence, route, best_similarity=best, notes=notes, max_tokens=1800)

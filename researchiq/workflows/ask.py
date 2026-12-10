@@ -5,8 +5,8 @@ from __future__ import annotations
 
 from researchiq.library import Library
 from researchiq.query.prompt_builder import build_prompt
-from researchiq.schemas import Answer, Route
-from researchiq.workflows.common import claims_format, run_and_gate
+from researchiq.schemas import Route
+from researchiq.workflows.common import Draft, claims_format, generate
 
 TOP_CANDIDATES = 20
 TOP_K = 8
@@ -26,10 +26,10 @@ EVIDENCE_CHECK_TASK = """The user asks whether the collection has enough evidenc
 SUBQ_KEYS = ',\n  "sub_questions": [{"question": "...", "coverage": "covered | partly | not_covered", "sources": ["source id"]}]'
 
 
-def run(question: str, route: Route, lib: Library, notes: list[str] | None = None) -> Answer:
+def run(question: str, route: Route, lib: Library, notes: list[str] | None = None) -> Draft:
     """Answer a targeted question from passages anywhere in the collection (filtered by named papers)."""
     evidence = lib.retrieve(question, k=TOP_K, candidates=TOP_CANDIDATES, paper_ids=route.papers or None)
     task = EVIDENCE_CHECK_TASK if route.mode == "evidence_check" else ASK_TASK
     prompt = build_prompt(task, question, evidence, claims_format(SUBQ_KEYS))
     best = max((e.score for e in evidence), default=0.0)
-    return run_and_gate(prompt, evidence, route, best_similarity=best, notes=notes)
+    return generate(prompt, evidence, route, best_similarity=best, notes=notes)

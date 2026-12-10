@@ -1,12 +1,16 @@
-"""Shared helpers for workflows: run the model call, then the output gate; degrade safely."""
+"""Shared helpers for workflows: one model call producing a Draft; degrade safely.
+
+The output gate is applied afterwards by its own graph node (see researchiq/graph.py).
+"""
 
 from __future__ import annotations
 
-from researchiq import output_gate
+from dataclasses import dataclass, field
+
 from researchiq.errors import LLMUnavailableError
-from researchiq.query.llm import complete_json, current_budget
+from researchiq.query.llm import complete_json
 from researchiq.query.prompt_builder import Prompt
-from researchiq.schemas import Answer, EvidenceItem, LLMAnswer, Route
+from researchiq.schemas import EvidenceItem, LLMAnswer, Route
 
 CLAIMS_FORMAT = """Return one JSON object with these keys:
 {
@@ -22,7 +26,18 @@ def claims_format(extra_keys: str = "") -> str:
     return CLAIMS_FORMAT % extra_keys
 
 
-def run_and_gate(
+@dataclass
+class Draft:
+    """A workflow's raw (ungated) result: what the model said plus the evidence it was shown."""
+
+    raw: LLMAnswer
+    evidence: list[EvidenceItem]
+    route: Route
+    best_similarity: float | None = None
+    notes: list[str] = field(default_factory=list)
+
+
+def generate(
     prompt: Prompt,
     evidence: list[EvidenceItem],
     route: Route,
@@ -32,8 +47,8 @@ def run_and_gate(
     best_similarity: float | None = None,
     notes: list[str] | None = None,
     max_tokens: int = 1200,
-) -> Answer:
-    """One model call + output gate. If the provider is down, return the raw evidence instead."""
+) -> Draft:
+    """One model call. If the provider is down, return a draft that shows the raw evidence instead."""
     notes = list(notes or [])
     try:
         raw = complete_json(prompt, schema, vision=vision, max_tokens=max_tokens)
@@ -45,6 +60,4 @@ def run_and_gate(
         notes.append("Model service unavailable: showing the retrieved evidence without a generated answer.")
         raw = LLMAnswer(answer="Model service unavailable. The most relevant passages are listed below.",
                         evidence_status="insufficient", missing_info="No model answer was generated.")
-    budget = current_budget()
-    return output_gate.apply(raw, evidence, route, best_similarity=best_similarity, notes=notes,
-                             llm_calls=budget.used if budget else 0)
+    return Draft(raw=raw, evidence=evidence, route=route, best_similarity=best_similarity, notes=notes)
