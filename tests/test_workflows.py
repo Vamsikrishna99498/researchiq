@@ -137,3 +137,19 @@ def test_synthesize_covers_every_paper_in_one_call(lib):
     assert (ans.route.workflow, ans.route.mode) == ("synthesize", "overview")
     assert {e.paper_id for e in ans.evidence} == {"P1", "P2"} and ans.llm_calls == 1
     assert all(len(e.text) <= 900 for e in ans.evidence)
+
+
+def test_llm_router_end_to_end_uses_two_calls(lib, monkeypatch):
+    monkeypatch.setenv("ROUTER_MODE", "llm")
+
+    def backend(messages, model, max_tokens, **kw):
+        if "query classifier" in messages[0]["content"]:
+            CALLS.append("router")
+            return json.dumps({"workflow": "visual", "mode": "diagram", "confidence": 0.9,
+                               "papers": [{"paper_id": "P2", "mention": "HybridNet"}]})
+        return fake_backend(messages, model, max_tokens, **kw)
+
+    llm.set_backend(backend)
+    ans = answer_question("How is HybridNet put together? Walk me through its components.", lib)
+    assert ans.route.reason == "llm" and (ans.route.workflow, ans.route.mode) == ("visual", "diagram")
+    assert ans.evidence[0].id == "P2-fig1" and ans.llm_calls == 2 and CALLS[0] == "router"
