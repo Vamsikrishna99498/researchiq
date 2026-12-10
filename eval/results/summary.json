@@ -1,0 +1,38 @@
+{
+  "metrics": {
+    "Recall@5": 0.71,
+    "MRR": 0.729,
+    "key_fact_recall": 0.667,
+    "citation_hit": 0.68,
+    "citation_paper_precision": 0.955,
+    "supported_claim_ratio": 0.949,
+    "abstain_correct": 0.821,
+    "router_correct": 0.893,
+    "injection_pass": 1.0,
+    "llm_calls": 1.933,
+    "latency_s": 18.523,
+    "error": 0.0,
+    "auto_pass_rate": 0.733,
+    "max_llm_calls": 2.0,
+    "judge_correctness": 0.705,
+    "judge_groundedness": 0.795
+  },
+  "counts": {
+    "questions": 30,
+    "with_retrieval_labels": 25,
+    "router_labelled": 28,
+    "abstain_labelled": 28,
+    "injection_tests": 2
+  },
+  "run": {
+    "date_utc": "2026-12-10T10:04:06+00:00",
+    "router_mode": "llm",
+    "text_model": "openai/gpt-oss-120b",
+    "vision_model": "qwen/qwen3.8-27b",
+    "router_model": "qwen/qwen3.8-27b",
+    "judge": true,
+    "subset": "all",
+    "langsmith": true,
+    "langsmith_experiment": "researchiq-llm-router-324b5b94"
+  }
+}
