@@ -25,13 +25,23 @@ OFF_TOPIC_RE = re.compile(
 )
 
 
+# Unfilled template placeholders such as <paper>, <paper A>, <topic>, [paper name].
+PLACEHOLDER_RE = re.compile(
+    r"<\s*(paper|topic|title|method|dataset|model|benchmark|x|y)\b[^<>]{0,20}>|\[\s*(paper|topic|title)( name)?\s*\]",
+    re.IGNORECASE,
+)
+MAX_QUESTIONS = 2  # "Which limitations ...? Are any recurring?" is fine; a pasted list of questions is not
+
+
 class RejectedQuestion(UserFacingError):
     """A question the trust gate refused; `message` explains why in safe terms."""
 
 
 def check_question(question: str | None) -> str:
     """Validate and normalise a user question. Raises RejectedQuestion if it must not be answered."""
-    text = unicodedata.normalize("NFKC", question or "")
+    raw = unicodedata.normalize("NFKC", question or "")
+    lines = [ln for ln in raw.splitlines() if ln.strip()]
+    text = raw
     text = "".join(ch for ch in text if ch in "\n\t" or unicodedata.category(ch)[0] != "C")
     text = " ".join(text.split())
     if not text:
@@ -45,4 +55,10 @@ def check_question(question: str | None) -> str:
         )
     if OFF_TOPIC_RE.search(text):
         raise RejectedQuestion("ResearchIQ only answers questions about the paper collection.")
+    if PLACEHOLDER_RE.search(text):
+        raise RejectedQuestion("Replace placeholders like <paper> or <topic> with a real paper name or topic "
+                               "(for example: Explain Figure 2 of MambaVision).")
+    n_questions = max(text.count("?"), sum(1 for ln in lines if ln.strip().endswith("?")))
+    if n_questions > MAX_QUESTIONS or len(lines) > MAX_QUESTIONS + 1:
+        raise RejectedQuestion("Please ask one question at a time, so each answer can be checked against its sources.")
     return text

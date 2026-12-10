@@ -30,3 +30,19 @@ def test_accepts_and_normalises():
 
 def test_does_not_reject_research_wording():
     assert check_question("Which prior methods ignore positional encodings, and why?")
+
+
+@pytest.mark.parametrize("q", [
+    "Explain Figure 1 of <paper>: what are the main components?",
+    "Compare the architectures of <paper A> and <paper B>.",
+    "Does the collection have enough evidence about <topic>?",
+    "What problem does each paper address?\nExplain Figure 1 of EoMT?\nWhat does Table 2 show?\nCompare A and B?",
+    "What is X? What is Y? What is Z?",
+])
+def test_rejects_templates_and_question_lists(q):
+    with pytest.raises(RejectedQuestion):
+        check_question(q)
+
+
+def test_allows_two_part_question():
+    assert check_question("Which limitations do the authors acknowledge? Are any recurring?")
