@@ -1,0 +1,16 @@
+# secrets
+.env
+# python / tooling
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+# runtime data (PDFs are not redistributable; stores are rebuilt by ingestion)
+data/pdfs/
+data/figures/
+data/index/
+data/profiles/
+data/test_docs/*.pdf
+logs/
+# hackathon brief (organiser material, not ours to publish)
+*.docx

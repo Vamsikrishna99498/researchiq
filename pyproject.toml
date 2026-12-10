@@ -1,0 +1,40 @@
+[project]
+name = "researchiq"
+version = "0.1.0"
+description = "Multimodal research assistant over a small collection of deep learning papers, with cited answers."
+requires-python = ">=3.11"
+dependencies = [
+    "pymupdf>=1.24",
+    "sentence-transformers>=3.0",
+    "torch>=2.3",
+    "chromadb>=0.5",
+    "rank-bm25>=0.2.2",
+    "pydantic>=2.7",
+    "python-dotenv>=1.0",
+    "groq>=0.11",
+    "streamlit>=1.37",
+    "pyyaml>=6.0",
+    "pillow>=10.0",
+]
+
+[dependency-groups]
+dev = ["pytest>=8.0"]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["researchiq"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
