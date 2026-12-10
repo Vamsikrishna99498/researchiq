@@ -86,6 +86,9 @@ def apply(
         missing_info=missing if status != "sufficient" else None,
         conflicts=conflicts,
         table=raw.table,
+        sub_questions=[
+            sq.model_copy(update={"sources": _filter_ids(sq.sources, valid)}) for sq in raw.sub_questions
+        ],
         route=route,
         evidence=evidence,
         notes=notes,

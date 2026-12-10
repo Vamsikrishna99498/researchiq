@@ -109,6 +109,14 @@ class EvidenceItem(BaseModel):
     score: float = 0.0
 
 
+class SubQuestion(BaseModel):
+    """W1: one part of the question and how well the evidence covers it."""
+
+    question: str
+    coverage: Literal["covered", "partly", "not_covered"]
+    sources: list[str] = Field(default_factory=list)
+
+
 class LLMAnswer(BaseModel):
     """What the model is asked to return (JSON). Code adds the route and evidence afterwards."""
 
@@ -120,6 +128,8 @@ class LLMAnswer(BaseModel):
     missing_info: str | None = None
     conflicts: list[Conflict] = Field(default_factory=list)
     table: list[dict[str, str]] | None = None
+    sub_questions: list[SubQuestion] = Field(default_factory=list)
+    readable: bool = True  # W3: False if the figure could not be read
 
 
 class Answer(BaseModel):
@@ -131,6 +141,7 @@ class Answer(BaseModel):
     missing_info: str | None = None
     conflicts: list[Conflict] = Field(default_factory=list)
     table: list[dict[str, str]] | None = None  # W2 comparison table
+    sub_questions: list[SubQuestion] = Field(default_factory=list)
     route: Route
     evidence: list[EvidenceItem] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)  # e.g. "Figure 9 not found; answered from text"

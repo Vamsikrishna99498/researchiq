@@ -1,0 +1,50 @@
+"""Shared helpers for workflows: run the model call, then the output gate; degrade safely."""
+
+from __future__ import annotations
+
+from researchiq import output_gate
+from researchiq.errors import LLMUnavailableError
+from researchiq.query.llm import complete_json, current_budget
+from researchiq.query.prompt_builder import Prompt
+from researchiq.schemas import Answer, EvidenceItem, LLMAnswer, Route
+
+CLAIMS_FORMAT = """Return one JSON object with these keys:
+{
+  "answer": "concise answer in plain text; put source ids in square brackets after the sentences they support, e.g. [P1-p3-c0]",
+  "claims": [{"text": "one statement", "kind": "paper_finding | model_interpretation | ai_suggestion", "citations": ["source id", "..."]}],
+  "evidence_status": "sufficient | partial | insufficient",
+  "missing_info": "what specific information is missing from the sources, or null"%s
+}
+Rules: "paper_finding" = stated in a cited source (must cite it). "model_interpretation" = your own reading or inference. "ai_suggestion" = a suggestion or idea not in the papers. Use only source ids from the prompt."""
+
+
+def claims_format(extra_keys: str = "") -> str:
+    return CLAIMS_FORMAT % extra_keys
+
+
+def run_and_gate(
+    prompt: Prompt,
+    evidence: list[EvidenceItem],
+    route: Route,
+    *,
+    schema: type[LLMAnswer] = LLMAnswer,
+    vision: bool = False,
+    best_similarity: float | None = None,
+    notes: list[str] | None = None,
+    max_tokens: int = 1200,
+) -> Answer:
+    """One model call + output gate. If the provider is down, return the raw evidence instead."""
+    notes = list(notes or [])
+    try:
+        raw = complete_json(prompt, schema, vision=vision, max_tokens=max_tokens)
+        if not raw.readable:
+            notes.append("The figure could not be read reliably; no values were guessed.")
+            if raw.evidence_status == "sufficient":
+                raw.evidence_status = "partial"
+    except LLMUnavailableError:
+        notes.append("Model service unavailable: showing the retrieved evidence without a generated answer.")
+        raw = LLMAnswer(answer="Model service unavailable. The most relevant passages are listed below.",
+                        evidence_status="insufficient", missing_info="No model answer was generated.")
+    budget = current_budget()
+    return output_gate.apply(raw, evidence, route, best_similarity=best_similarity, notes=notes,
+                             llm_calls=budget.used if budget else 0)
